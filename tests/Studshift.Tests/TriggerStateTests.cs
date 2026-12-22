@@ -36,6 +36,29 @@ public class TriggerStateTests
         Assert.Equal(conditional, naming.TriggerName(filtered) is null);
     }
 
+    [Theory]
+    [InlineData("OnEndTouch", 2, true)]
+    [InlineData("OnEndTouch", 128, false)]
+    [InlineData("OnStartTouch", 2, false)]
+    public void ThinBoostersLeftByJumpingAreSolidAndIncludeTheJump(string output, int height, bool pad)
+    {
+        var booster = Entity(("classname", "trigger_multiple"), (output, "!activator,AddOutput,basevelocity 0 0 200,0,-1"));
+        var map = new MapModel { Name = "m" };
+        map.Entities.Add(booster);
+        Plane[] box =
+        [
+            new(new Vec3(1, 0, 0), 64), new(new Vec3(-1, 0, 0), 0), new(new Vec3(0, 1, 0), 64),
+            new(new Vec3(0, -1, 0), 0), new(new Vec3(0, 0, 1), height), new(new Vec3(0, 0, -1), 0),
+        ];
+        map.Brushes.Add(new MapBrush(1, [.. box.Select(p => new MapSide(p, ""))], 0, booster));
+
+        var (root, _) = CollisionExporter.Export(map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(map));
+        var part = Assert.Single(root.Children.Single(c => c.Name == "Triggers").Children);
+
+        Assert.Equal(pad, part.CanCollide);
+        Assert.Equal((pad ? 200 + StrafesNetNaming.JumpSpeed : 200) / 16, part.Velocity!.Value.Y, 6);
+    }
+
     [Fact]
     public void BaseVelocityTriggersBecomeBoosters()
     {

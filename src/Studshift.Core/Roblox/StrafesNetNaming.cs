@@ -122,6 +122,16 @@ public sealed partial class StrafesNetNaming
         return v is { Length: 3 } ? new Vec3(v[0], v[1], v[2]) : null;
     }
 
+    /// <summary>Upward speed CS:S gives a jump, in units per second.</summary>
+    public const double JumpSpeed = 301.993377;
+
+    /// <summary>
+    /// A boost given when leaving a thin trigger: Source adds it as the player jumps off the floor under it.
+    /// </summary>
+    public static bool IsJumpPad(MapEntity? entity, double height) =>
+        height <= 4 && Boost(entity) != null
+        && entity!.Properties.Any(p => p.Key.Equals("OnEndTouch", StringComparison.OrdinalIgnoreCase) && p.Value.Contains("basevelocity "));
+
     // What the entity's outputs set on the player: "!activator,AddOutput,<key> <value>,delay,times".
     private static IEnumerable<string> Outputs(MapEntity entity, string key) =>
         entity.Properties.Select(p => p.Value.Split(',', '\u001b'))

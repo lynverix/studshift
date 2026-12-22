@@ -88,16 +88,24 @@ public static class CollisionExporter
 
             var style = Styles[category];
             var transparency = !showHidden && IsUndrawn(category, brush) ? 1 : style.Transparency;
+            var boost = naming != null ? StrafesNetNaming.Boost(brush.Entity) : null;
+            // StrafesNET boosts whoever enters a part that cannot be stood on, so a falling player would lose
+            // the boost to their fall speed. A jump pad is solid instead, and its speed includes the jump,
+            // because StrafesNET takes the larger of the two rather than adding them.
+            var heights = faces.SelectMany(f => f.Vertices).Select(v => v.Y).ToList();
+            var pad = boost != null
+                && StrafesNetNaming.IsJumpPad(brush.Entity, (heights.Max() - heights.Min()) / transform.Scale + 1e-6);
+            if (pad) boost += new Vec3(0, 0, StrafesNetNaming.JumpSpeed);
             RobloxInstance Make(RobloxPart p, string name) => new(ClassName(p), name)
             {
-                Part = p, CanCollide = style.Collide, Transparency = transparency, Color = (style.R, style.G, style.B),
+                Part = p, CanCollide = pad || style.Collide, Transparency = transparency, Color = (style.R, style.G, style.B),
                 // StrafesNET treats a part with a velocity as a booster.
-                Velocity = naming != null && StrafesNetNaming.Boost(brush.Entity) is { } boost ? transform.Point(boost) : null,
+                Velocity = boost is { } speed ? transform.Point(speed) : null,
             };
 
             var name = $"Brush_{brush.Id}";
             var functional = naming?.TriggerName(brush.Entity) ?? (naming != null ? StrafesNetNaming.ZoneName(brush.Entity) : null)
-                ?? (naming != null && StrafesNetNaming.Boost(brush.Entity) != null ? "Booster" : null);
+                ?? (boost != null ? "Booster" : null);
             if (functional is null && naming != null && category is "Collision" or "Nodraw" or "Clips" or "Props" && StrafesNetNaming.IsSurf(brush))
                 functional = "Surf";
             RobloxInstance instance;
