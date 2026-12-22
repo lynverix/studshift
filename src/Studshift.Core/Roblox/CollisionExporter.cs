@@ -91,6 +91,8 @@ public static class CollisionExporter
             RobloxInstance Make(RobloxPart p, string name) => new(ClassName(p), name)
             {
                 Part = p, CanCollide = style.Collide, Transparency = transparency, Color = (style.R, style.G, style.B),
+                // StrafesNET treats a part with a velocity as a booster.
+                Velocity = naming != null && StrafesNetNaming.Boost(brush.Entity) is { } boost ? transform.Point(boost) : null,
             };
 
             var name = $"Brush_{brush.Id}";
@@ -105,6 +107,7 @@ public static class CollisionExporter
                 instance.Children.AddRange(parts.Select((p, i) => Make(p, functional ?? $"{name}_{i}")));
             }
             Describe(instance, brush);
+            if (naming?.IsConditional(brush.Entity) == true) instance.Attributes.Add(new("Studshift_Conditional", "true"));
             Folder(category).Children.Add(instance);
 
             exported++;

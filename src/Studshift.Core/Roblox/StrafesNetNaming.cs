@@ -15,6 +15,8 @@ public sealed partial class StrafesNetNaming
     private const double StartRadius = 1024;
     private readonly Dictionary<MapEntity, int> _triggers = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<MapEntity> _conditional = new(ReferenceEqualityComparer.Instance);
+
     public List<SpawnPoint> Spawns { get; } = [];
     /// <summary>Destination targetname to spawn number; can be edited and fed back.</summary>
     public SortedDictionary<string, int> Mapping { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -73,8 +75,19 @@ public sealed partial class StrafesNetNaming
             else plan.Warnings.Add("No Spawn1: the map has neither a stage 1 destination nor a player start.");
         }
 
+        // Some maps rename the player in one trigger so that a later, filtered teleport lets them pass.
+        // StrafesNET has no such state, so a teleport that does not always fire must not fire at all.
+        var classes = map.Entities.SelectMany(e => Outputs(e, "classname")).Append("player").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var teleport in teleports)
         {
+            if (teleport.Get("filtername") is { Length: > 0 } filterName
+                && map.Entities.FirstOrDefault(e => filterName.Equals(e.Get("targetname"), StringComparison.OrdinalIgnoreCase)
+                    && e.ClassName.Equals("filter_activator_class", StringComparison.OrdinalIgnoreCase)) is { } filter
+                && !classes.All(c => c.Equals(filter.Get("filterclass"), StringComparison.OrdinalIgnoreCase) != (filter.Get("Negated") == "1")))
+            {
+                plan._conditional.Add(teleport);
+                continue;
+            }
             var target = teleport.Get("target") ?? "";
             if (plan.Mapping.TryGetValue(target, out var number)) plan._triggers[teleport] = number;
             else
@@ -83,6 +96,9 @@ public sealed partial class StrafesNetNaming
                 plan.Warnings.Add($"Teleport destination '{target}' was not found; its trigger is named Trigger1.");
             }
         }
+        if (plan._conditional.Count > 0)
+            plan.Warnings.Add($"{plan._conditional.Count} teleports only catch players in some states (anti-cheat filters). "
+                + "They are left unnamed, so they do nothing; name them Trigger# by hand to make them always teleport.");
         foreach (var zone in map.Brushes.Select(b => ZoneName(b.Entity)).OfType<string>().GroupBy(z => z).Where(g => g.Count() > 1))
             plan.Warnings.Add($"{zone.Key} is made of {zone.Count()} brushes; StrafesNET expects one part.");
         if (!map.Entities.Any(e => ZoneName(e) == "MapStart") || !map.Entities.Any(e => ZoneName(e) == "MapFinish"))
@@ -94,6 +110,25 @@ public sealed partial class StrafesNetNaming
 
     public string? TriggerName(MapEntity? entity) =>
         entity != null && _triggers.TryGetValue(entity, out var number) ? $"Trigger{number}" : null;
+
+    public bool IsConditional(MapEntity? entity) => entity != null && _conditional.Contains(entity);
+
+    /// <summary>The speed, in Source units, that a trigger adds to whoever touches it.</summary>
+    public static Vec3? Boost(MapEntity? entity)
+    {
+        if (entity is null || !entity.ClassName.StartsWith("trigger_", StringComparison.OrdinalIgnoreCase)) return null;
+        var v = Outputs(entity, "basevelocity").FirstOrDefault()?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => double.TryParse(t, CultureInfo.InvariantCulture, out var d) ? d : 0).ToArray();
+        return v is { Length: 3 } ? new Vec3(v[0], v[1], v[2]) : null;
+    }
+
+    // What the entity's outputs set on the player: "!activator,AddOutput,<key> <value>,delay,times".
+    private static IEnumerable<string> Outputs(MapEntity entity, string key) =>
+        entity.Properties.Select(p => p.Value.Split(',', '\u001b'))
+            .Where(p => p.Length > 2 && p[0].Equals("!activator", StringComparison.OrdinalIgnoreCase)
+                && p[1].Equals("AddOutput", StringComparison.OrdinalIgnoreCase)
+                && p[2].StartsWith(key + " ", StringComparison.OrdinalIgnoreCase))
+            .Select(p => p[2][(key.Length + 1)..].Trim());
 
     /// <summary>Timer zone name from Momentum Mod triggers (track 0 is the main run, others are bonuses).</summary>
     public static string? ZoneName(MapEntity? entity)

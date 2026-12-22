@@ -10,6 +10,7 @@ public sealed class RobloxInstance(string className, string name)
     public string ClassName { get; } = className;
     public string Name { get; } = name;
     public RobloxPart? Part { get; init; }
+    public Vec3? Velocity { get; init; }
     public string? Source { get; init; }
     public bool Anchored { get; init; } = true;
     public int? Shape { get; init; }
@@ -68,6 +69,14 @@ public static class RobloxModelWriter
             double[] rotation = [x.X, y.X, z.X, x.Y, y.Y, z.Y, x.Z, y.Z, z.Z];
             for (var i = 0; i < 9; i++) xml.WriteElementString($"R{i / 3}{i % 3}", Number(rotation[i]));
             xml.WriteEndElement();
+
+            if (instance.Velocity is { } velocity)
+            {
+                xml.WriteStartElement("Vector3");
+                xml.WriteAttributeString("name", "Velocity");
+                Vector(xml, velocity);
+                xml.WriteEndElement();
+            }
 
             xml.WriteStartElement("Vector3");
             xml.WriteAttributeString("name", "size");
