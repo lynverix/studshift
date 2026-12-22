@@ -43,3 +43,13 @@ Importing through Studio's 3D Importer uploads the textures, so replace images f
 ## Upload
 `upload` bundles 40 meshes per GLB Model upload and sends textures as Image assets. Mesh IDs are not
 read back (needs the `legacy-asset:manage` scope); `finish.lua` uses InsertService in the command bar.
+
+## StrafesNET map parts (user quoted the wiki page edited 2023-11-05)
+- `u/s` is studs per second: a part's AssemblyLinearVelocity of 30 means 30 u/s.
+- `SetVelocity` replaces the velocity on all axes; `Accelerator` is constant acceleration. Neither
+  matches Source `basevelocity`. An ordinary part with a velocity is an additive booster
+  (`Booster::Velocity` in strafe-project, applied on touch); not in the quoted page.
+- `Trigger#`/`Teleport#` never send a player back to a lower spawn; `ForceTrigger#`/
+  `ForceTeleport#` do. Open question: whether to use the Force forms (Source always teleports).
+- Others: `SpawnAt#`, `Platform`, `Jump#`, `Ladder`, `Bounce`, `Water`, `MapAnticheat`,
+  `Button#`/`Interactive#` (scripts).
