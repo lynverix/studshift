@@ -1,0 +1,54 @@
+# Handoff
+
+Updated 2026-12-22. Read AGENTS.md, PROMPT.md (authoritative), PROJECT_SPEC, ROADMAP, STATUS first.
+
+## Where we are: textured map confirmed good by the user (2026-12-22)
+Open Cloud model uploads store every mesh turned 180 degrees about Y (measured with
+`check.lua` on 8 meshes, all exact). Flat walls therefore faced outward and were culled. finish.lua
+now applies `CFrame.Angles(0, math.pi, 0)`; regenerated, not yet seen in Studio. No re-upload needed.
+
+Also fixed 2026-12-22: prop visuals (707 props), placement relative to `StudshiftOrigin`
+(`out/surf_nova10` on), Open Use for 376 assets (`upload --open-use --mesh-ids`; the key has only
+asset-permissions write). Studio log lines are cut near 1,000 characters.
+
+Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance textures may be absent;
+46 flat meshes and water unverified in Roblox.
+
+## User decisions
+- Scale 1/16 default, configurable (`--scale`); confirmed by play test.
+- Collision = Parts/WedgeParts/CornerWedges only, never Unions. MeshParts visual only:
+  CanCollide false, CastShadow false. Parts also CastShadow false.
+- Overlaps/bumps between ramps are unacceptable.
+- Names: `MapStart`, `MapFinish`, `Bonus#Start`, `Bonus#Finish` (CanCollide false); `Spawn#`,
+  `Trigger#`, `Teleport#`, `Surf`, `Platform`. Bonus spawns take any unused number.
+- Lighting: a `LightingScript` as in `lighting_plugin.lua` (user OK'd the result).
+- Uploads: Open Cloud key from env var `STUDSHIFT_ROBLOX_API_KEY` (never print it), personal
+  account. Ask before uploading anything new. Skip `peposleep` until the user adds it via `--ask`.
+- Glass: option of Roblox Glass (default) or tinted texture (`--glass`).
+
+## Build, test, run
+```
+$env:PATH = "$env:LOCALAPPDATA\Microsoft\dotnet;$env:PATH"
+$env:STUDSHIFT_SURF_BSP = "C:\Users\lyn\Documents\porting\surf_nova\surf_nova.bsp"
+dotnet test
+$s = "src\Studshift.Cli\bin\Debug\net10.0\studshift.exe"
+& $s convert $env:STUDSHIFT_SURF_BSP --output out\<new> --strafesnet-names
+& $s visuals $env:STUDSHIFT_SURF_BSP --output out\surf_nova_visuals --replace replacements --overwrite
+& $s upload --visuals out\surf_nova_visuals --output out\surf_nova_upload [--ask|--all] --skip peposleep
+```
+Never write into the surf_nova folder. `.tools/` holds BSPSource and VTFCmd.
+The agent shell truncates long commands: write scripts to `.research/` with the file tool.
+
+## Current outputs
+- Collision + lighting: `out/surf_nova10/surf_nova.rbxmx` (not yet seen in Studio).
+- Visuals: `out/surf_nova_visuals2` (294 meshes, 46 of them props placed 2066 times).
+- Uploaded so far: see `out/surf_nova_upload/uploads.json`. Old `repair.lua` is obsolete.
+
+## After the mesh problem
+Displacement collision, skybox, overlays, decals, water, local lights, collision for solid props
+without `.phy` (stone1-3, free_rock_01), asset safety audit, sections, validation, packaging.
+
+## Code map
+`Studshift.Core`: Formats (incl. `BspFaces`), Assets (`OutputDirectory` is the writer), Imaging,
+Tools, Geometry, Roblox (`PartDecomposer`, `CollisionExporter`, `LightingExport`, `VisualExport`,
+`Glb`, `OpenCloud`, `MapUpload`). CLI: `Program.cs`.

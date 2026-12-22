@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Studshift.Cli/Studshift.Cli.csproj" />
+    <Project Path="src/Studshift.Core/Studshift.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Studshift.Tests/Studshift.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,227 @@
+using Studshift.Core.Geometry;
+
+namespace Studshift.Core.Roblox;
+
+public enum PartKind { Block, Wedge, CornerWedge }
+
+/// <summary>A Part, WedgePart or CornerWedgePart in studs. X, Y, Z are the CFrame's unit axes.</summary>
+public sealed record RobloxPart(PartKind Kind, Vec3 Size, Vec3 Position, Vec3 X, Vec3 Y, Vec3 Z)
+{
+    public IEnumerable<Vec3> Corners()
+    {
+        foreach (var sx in new[] { -0.5, 0.5 })
+            foreach (var sy in new[] { -0.5, 0.5 })
+                foreach (var sz in new[] { -0.5, 0.5 })
+                    // A wedge has no top-front edge; a corner wedge's only top vertex is at +X, -Z.
+                    if (Kind == PartKind.Block || sy < 0 || (Kind == PartKind.Wedge ? sz > 0 : sx > 0 && sz < 0))
+                        yield return Position + X * (Size.X * sx) + Y * (Size.Y * sy) + Z * (Size.Z * sz);
+    }
+}
+
+public enum Decomposition { Box, Wedge, Prism, Mitred, Shell }
+
+public static class PartDecomposer
+{
+    public const double ShellThickness = 0.01;
+    private const double MinSize = 0.001;
+    private const double AngleTolerance = 1e-5;
+    private const double LengthTolerance = 1e-4;
+
+    public static (Decomposition Kind, List<RobloxPart> Parts) Decompose(IReadOnlyList<Polygon> faces)
+    {
+        if (TryBox(faces) is { } box) return (Decomposition.Box, [box]);
+
+        var parts = new List<RobloxPart>();
+        // Right prisms (two parallel end caps, all other faces perpendicular to them) can be filled solid.
+        var vertices = faces.SelectMany(f => f.Vertices).ToList();
+        foreach (var end in faces.Where(f => f.Vertices.Count + 2 == faces.Count).OrderBy(f => f.Vertices.Count))
+        {
+            var u = end.Normal;
+            if (!faces.Any(o => o.Normal.Dot(u) < -1 + 1e-9 && o.Vertices.Count == end.Vertices.Count)
+                || faces.Count(f => Math.Abs(f.Normal.Dot(u)) < AngleTolerance) != end.Vertices.Count)
+                continue;
+            var depth = end.Vertices[0].Dot(u) - vertices.Min(v => v.Dot(u));
+            for (var i = 1; i + 1 < end.Vertices.Count; i++)
+                AddSlab(parts, end.Vertices[0], end.Vertices[i], end.Vertices[i + 1], u, depth);
+            return (parts.Count == 1 ? Decomposition.Wedge : Decomposition.Prism, parts);
+        }
+
+        return TryMitred(faces) is { } mitred ? (Decomposition.Mitred, mitred) : (Decomposition.Shell, Shell(faces));
+    }
+
+    /// <summary>
+    /// Thin slabs behind every face. No slab reaches outside the brush: next to an edge sharper than
+    /// 90 degrees the face is inset by up to thickness × cot(angle), leaving a tiny chamfer.
+    /// </summary>
+    public static List<RobloxPart> Shell(IReadOnlyList<Polygon> faces)
+    {
+        var parts = new List<RobloxPart>();
+        var vertices = faces.SelectMany(f => f.Vertices).ToList();
+        foreach (var face in faces)
+        {
+            var depth = face.Vertices[0].Dot(face.Normal) - vertices.Min(v => v.Dot(face.Normal));
+            var thickness = Math.Min(ShellThickness, depth);
+            var outline = face.Vertices.ToList();
+            foreach (var other in faces)
+            {
+                var shift = thickness * Math.Min(0, face.Normal.Dot(other.Normal));
+                if (other != face && shift < 0 && outline.Count >= 3)
+                    outline = BrushBuilder.Clip(outline, new Plane(other.Normal, other.Normal.Dot(other.Vertices[0]) + shift), 1e-9);
+            }
+            if (outline.Count < 3) continue;
+            if (Rectangle(new Polygon(face.Normal, outline), thickness) is { } slab) parts.Add(slab);
+            else
+                for (var i = 1; i + 1 < outline.Count; i++)
+                    AddSlab(parts, outline[0], outline[i], outline[i + 1], face.Normal, thickness);
+        }
+        return parts;
+    }
+
+    // A triangular prism with a right-angled cross-section and slanted ends (a mitred surf ramp):
+    // a straight middle plus, at each slanted end, a pyramid that is exactly a CornerWedge.
+    private static List<RobloxPart>? TryMitred(IReadOnlyList<Polygon> faces)
+    {
+        if (faces.Count != 5) return null;
+        var ends = faces.Where(f => f.Vertices.Count == 3).ToList();
+        foreach (var (first, second) in from a in ends from b in ends where a != b select (a, b))
+        {
+            var sides = faces.Where(f => f != first && f != second).ToList();
+            var axis = sides[0].Normal.Cross(sides[1].Normal);
+            if (axis.Length < AngleTolerance) continue;
+            axis = axis.Normalized();
+            if (Math.Abs(sides[2].Normal.Dot(axis)) > AngleTolerance) continue;
+
+            // Group vertices by where they land on the cross-section plane.
+            var columns = faces.SelectMany(f => f.Vertices)
+                .GroupBy(v => { var p = v - axis * v.Dot(axis); return (Math.Round(p.X, 3), Math.Round(p.Y, 3), Math.Round(p.Z, 3)); })
+                .Select(g => (At: g.First() - axis * g.First().Dot(axis), Min: g.Min(v => v.Dot(axis)), Max: g.Max(v => v.Dot(axis))))
+                .ToList();
+            if (columns.Count != 3) return null;
+            var right = columns.FindIndex(c =>
+            {
+                var others = columns.Where(o => o != c).Select(o => (o.At - c.At).Normalized()).ToList();
+                return Math.Abs(others[0].Dot(others[1])) < AngleTolerance;
+            });
+            if (right < 0) return null;
+            (columns[0], columns[right]) = (columns[right], columns[0]);
+
+            double from = columns.Max(c => c.Min), to = columns.Min(c => c.Max);
+            if (to < from - LengthTolerance) return null;
+            var parts = new List<RobloxPart>();
+            if (to - from > LengthTolerance)
+                AddSlab(parts, columns[0].At + axis * to, columns[1].At + axis * to, columns[2].At + axis * to, axis, to - from);
+
+            foreach (var (station, direction, heights) in new[]
+            {
+                (from, -axis, columns.Select(c => from - c.Min).ToArray()),
+                (to, axis, columns.Select(c => c.Max - to).ToArray()),
+            })
+            {
+                if (heights.All(h => h < LengthTolerance)) continue;
+                // The right-angle column and one other reach equally far; the third is the apex.
+                var apex = heights[1] < LengthTolerance ? 1 : 2;
+                if (heights[apex] >= LengthTolerance || heights[0] < LengthTolerance
+                    || Math.Abs(heights[0] - heights[3 - apex]) > LengthTolerance)
+                    return null;
+                AddCornerWedge(parts, columns[0].At + axis * station, columns[3 - apex].At - columns[0].At,
+                    columns[apex].At - columns[0].At, direction * heights[0]);
+            }
+            return parts;
+        }
+        return null;
+    }
+
+    // Pyramid over the rectangle (corner, corner+side, corner+along), apex at corner+up.
+    private static void AddCornerWedge(List<RobloxPart> parts, Vec3 corner, Vec3 side, Vec3 up, Vec3 along)
+    {
+        var y = up.Normalized();
+        // The corner under the apex is (+X, -Y, -Z), so one base edge runs along -X and one along +Z.
+        var (left, back) = (-side).Cross(y).Dot(along) > 0 ? (side, along) : (along, side);
+        var center = corner + (left + back + up) * 0.5;
+        parts.Add(new RobloxPart(PartKind.CornerWedge, new Vec3(left.Length, up.Length, back.Length), center,
+            -left.Normalized(), y, back.Normalized()));
+    }
+
+    private static RobloxPart? Rectangle(Polygon face, double thickness)
+    {
+        var v = face.Vertices;
+        if (v.Count != 4) return null;
+        for (var i = 0; i < 4; i++)
+        {
+            var a = v[(i + 1) % 4] - v[i];
+            var b = v[(i + 3) % 4] - v[i];
+            if (Math.Abs(a.Dot(b)) > AngleTolerance * a.Length * b.Length) return null;
+        }
+        var y = v[1] - v[0];
+        var z = v[3] - v[0];
+        var x = face.Normal;
+        var center = v[0] + (y + z) * 0.5 - x * (thickness / 2);
+        var unit = y.Normalized();
+        return new RobloxPart(PartKind.Block, new Vec3(thickness, y.Length, z.Length), center, x, unit, x.Cross(unit));
+    }
+
+    /// <summary>Largest distance, in studs, that any part corner lies outside the source brush.</summary>
+    public static double Protrusion(IReadOnlyList<Polygon> faces, IEnumerable<RobloxPart> parts) =>
+        parts.SelectMany(p => p.Corners())
+            .Select(c => faces.Max(f => f.Normal.Dot(c - f.Vertices[0])))
+            .DefaultIfEmpty(0).Max(d => Math.Max(d, 0));
+
+    private static RobloxPart? TryBox(IReadOnlyList<Polygon> faces)
+    {
+        if (faces.Count != 6 || faces.Any(f => f.Vertices.Count != 4)) return null;
+        var x = faces[0].Normal;
+        var y = faces.Select(f => f.Normal).FirstOrDefault(n => Math.Abs(n.Dot(x)) < AngleTolerance);
+        if (y == default) return null;
+        var z = x.Cross(y).Normalized();
+        y = z.Cross(x);
+        Vec3[] axes = [x, y, z];
+        if (!axes.All(a => faces.Any(f => f.Normal.Dot(a) > 1 - 1e-9) && faces.Any(f => f.Normal.Dot(a) < -1 + 1e-9)))
+            return null;
+
+        var vertices = faces.SelectMany(f => f.Vertices).ToList();
+        var center = default(Vec3);
+        var size = new double[3];
+        for (var i = 0; i < 3; i++)
+        {
+            double min = vertices.Min(v => v.Dot(axes[i])), max = vertices.Max(v => v.Dot(axes[i]));
+            size[i] = max - min;
+            center += axes[i] * ((min + max) / 2);
+        }
+        return new RobloxPart(PartKind.Block, new Vec3(size[0], size[1], size[2]), center, x, y, z);
+    }
+
+    // Fills triangle abc with wedges reaching `thickness` behind it (against `normal`).
+    private static void AddSlab(List<RobloxPart> parts, Vec3 a, Vec3 b, Vec3 c, Vec3 normal, double thickness)
+    {
+        // Order so that a is opposite the longest edge; its angle is the largest.
+        double ab = (b - a).Length, bc = (c - b).Length, ca = (a - c).Length;
+        if (ab > bc && ab >= ca) (a, b, c) = (c, a, b);
+        else if (ca > bc && ca > ab) (a, b, c) = (b, c, a);
+
+        var u = b - a;
+        var v = c - a;
+        if (u.Length < MinSize || v.Length < MinSize) return;
+        if (Math.Abs(u.Dot(v)) / (u.Length * v.Length) < AngleTolerance)
+        {
+            AddWedge(parts, a, b, c, normal, thickness);
+            return;
+        }
+        var edge = c - b;
+        var foot = b + edge * ((a - b).Dot(edge) / edge.Dot(edge));
+        AddWedge(parts, foot, a, b, normal, thickness);
+        AddWedge(parts, foot, a, c, normal, thickness);
+    }
+
+    // Right angle at r: p is the wedge's bottom-front vertex and q its top-back vertex.
+    private static void AddWedge(List<RobloxPart> parts, Vec3 r, Vec3 p, Vec3 q, Vec3 normal, double thickness)
+    {
+        double height = (q - r).Length, depth = (r - p).Length;
+        if (height < MinSize || depth < MinSize) return;
+        var y = (q - r) / height;
+        var z = (r - p) / depth;
+        var x = y.Cross(z).Normalized();
+        thickness = Math.Max(thickness, MinSize);
+        var center = r + (q - r) * 0.5 + (p - r) * 0.5 - normal * (thickness / 2);
+        parts.Add(new RobloxPart(PartKind.Wedge, new Vec3(thickness, height, depth), center, x, y, z));
+    }
+}

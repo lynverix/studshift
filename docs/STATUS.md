@@ -1,0 +1,45 @@
+# Status
+
+Updated 2026-12-22. 99 tests pass, 0 skipped (with `STUDSHIFT_SURF_BSP` set), on a machine with
+CS:S, `.tools/bspsrc` and VTFCmd.
+
+## Open problem
+None blocking. On 2026-12-22 the user confirmed the textured map looks good with the 180-degree
+turn in finish.lua. Not separately confirmed: full play test on surf_nova10, water, every
+see-through texture.
+
+## Verified by the user
+- surf_nova collision plays well, no bumps, bonuses work (surf_nova6).
+- Lighting script looks fine; a single uploaded mesh matched the collision exactly (12, 30, 272).
+- `finish.lua` ran: 248 meshes placed, 0 missing (first, backwards-faced upload).
+
+## Not verified
+- Prop meshes, cloning and `StudshiftOrigin` placement in Roblox.
+- SurfaceAppearance, Glass, UV tiling, texture loading.
+- Start-view visibility fix (surf_nova7).
+
+## Implemented
+- Formats: VPK, VTF, VMT, BSP (incl. LZMA, pakfile, faces, displacements), VMF, PHY.
+- `textures export-png`, `material inspect`, `map inspect/decompile` (BSPSource).
+- `convert`: collision parts, prop `.phy` collision, zones, spawns, StrafesNET names, lighting.
+- `visuals`: glTF + PNG, gallery, replacements, glass tint, displacement visuals.
+- Prop visuals: MDL/VVD/VTX, static prop lump, instanced meshes.
+- `upload --open-use`: bulk Open Use via Open Cloud (images verified live; meshes need `--mesh-ids`).
+- `upload`: ask (with rename) or all, ID cache, `finish.lua`.
+
+## Fixed 2026-12-22 and late 2026-12-21
+- BSP faces on the odd plane of a pair were negated twice (4530 of 16632 faced backwards).
+- `finish.lua` sets mesh size as well as position.
+
+## Known gaps
+- No collision for displacements; no overlay or decal visuals; no skybox or local lights.
+- Terrain blends use the first texture; `$selfillum`, `$additive`, animation not reproduced.
+- Many curved-ramp pieces are hollow 0.01 shells; stone and one rock model have no `.phy`.
+- No asset safety audit, sections, validation command, web UI or packaging.
+- LZMA-compressed game lump entries are not read.
+- 97 of 2254 built VMF brushes on de_dust2 have no BSP brush with the same bounds; unexplained.
+- Ctrl+C and BSPSource progress in `convert` untested; only one Steam library exercised.
+
+## Environment
+.NET SDK 10.0.405 (per-user, installed early on without asking). No software installed since.
+No git commits. `out/` holds generated output.

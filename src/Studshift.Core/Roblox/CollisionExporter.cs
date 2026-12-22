@@ -1,0 +1,222 @@
+using Studshift.Core.Geometry;
+
+namespace Studshift.Core.Roblox;
+
+public sealed record CollisionReport(
+    string Map, double Scale, int Brushes, int Exported, int Parts,
+    Dictionary<string, int> Categories, Dictionary<string, int> Shapes, Dictionary<string, int> Skipped,
+    int InvalidBrushes, int OversizedParts, double MaxProtrusionStuds, List<string> Warnings)
+{
+    /// <summary>What each input contributed.</summary>
+    public Dictionary<string, int> Sources { get; init; } = [];
+}
+
+public static class CollisionExporter
+{
+    private const double MaxPartSize = 2048;
+
+    private sealed record Style(bool Collide, double Transparency, byte R, byte G, byte B);
+
+    private static readonly Dictionary<string, Style> Styles = new()
+    {
+        ["Collision"] = new(true, 0, 163, 162, 165),
+        ["Nodraw"] = new(true, 0, 196, 168, 128),
+        ["Clips"] = new(true, 0.6, 255, 89, 89),
+        ["NpcClips"] = new(false, 0.8, 255, 150, 89),
+        ["Ladders"] = new(true, 0.5, 120, 90, 60),
+        ["Triggers"] = new(false, 0.7, 245, 205, 48),
+        ["Water"] = new(false, 0.5, 13, 105, 172),
+        ["NonSolid"] = new(false, 0.5, 90, 200, 120),
+        ["SkyShell"] = new(true, 1, 128, 187, 219),
+        ["Props"] = new(true, 0, 110, 150, 190),
+        ["Spawns"] = new(false, 0.5, 80, 220, 80),
+    };
+
+    /// <param name="isWater">Identifies water materials for inputs that carry no contents flags.</param>
+    public static (RobloxInstance Root, CollisionReport Report) Export(
+        MapModel map, CoordinateTransform transform, Func<string, bool>? isWater = null, CancellationToken cancel = default,
+        Func<IReadOnlyList<Polygon>, (Decomposition, List<RobloxPart>)>? strategy = null,
+        StrafesNetNaming? naming = null, bool showHidden = false)
+    {
+        strategy ??= PartDecomposer.Decompose;
+        var root = new RobloxInstance("Model", map.Name);
+        root.Attributes.Add(new("Studshift_Scale", transform.Scale.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+        // An invisible marker at the map's origin, so finish.lua can follow the model wherever it is moved.
+        root.Children.Add(new RobloxInstance("Part", "StudshiftOrigin")
+        {
+            Part = new RobloxPart(PartKind.Block, new Vec3(1, 1, 1), default, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)),
+            CanCollide = false, Transparency = 1,
+        });
+        var folders = new Dictionary<string, RobloxInstance>();
+        var categories = new Dictionary<string, int>();
+        var shapes = new Dictionary<string, int>();
+        var skipped = new Dictionary<string, int>();
+        int exported = 0, partCount = 0, invalid = 0, oversized = 0;
+        double protrusion = 0;
+        var warnings = map.Warnings.ToList();
+
+        foreach (var brush in map.Brushes)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var (category, skipReason) = Classify(brush, isWater);
+            if (category is null)
+            {
+                Count(skipped, skipReason!);
+                continue;
+            }
+            // Displacement brushes collide as their displaced surface, not as the source solid.
+            if (brush.Sides.Any(s => s.Displacement))
+            {
+                Count(skipped, "displacement");
+                continue;
+            }
+            var faces = BrushBuilder.Build([.. brush.Sides.Select(s => s.Plane)])?.Select(transform.Apply).ToList();
+            if (faces is null)
+            {
+                invalid++;
+                continue;
+            }
+
+            var (kind, parts) = strategy(faces);
+            if (parts.Count == 0)
+            {
+                invalid++;
+                continue;
+            }
+            protrusion = Math.Max(protrusion, PartDecomposer.Protrusion(faces, parts));
+            oversized += parts.Count(p => Math.Max(p.Size.X, Math.Max(p.Size.Y, p.Size.Z)) > MaxPartSize);
+
+            var style = Styles[category];
+            var transparency = !showHidden && IsUndrawn(category, brush) ? 1 : style.Transparency;
+            RobloxInstance Make(RobloxPart p, string name) => new(ClassName(p), name)
+            {
+                Part = p, CanCollide = style.Collide, Transparency = transparency, Color = (style.R, style.G, style.B),
+            };
+
+            var name = $"Brush_{brush.Id}";
+            var functional = naming?.TriggerName(brush.Entity) ?? (naming != null ? StrafesNetNaming.ZoneName(brush.Entity) : null);
+            if (functional is null && naming != null && category is "Collision" or "Nodraw" or "Clips" or "Props" && StrafesNetNaming.IsSurf(brush))
+                functional = "Surf";
+            RobloxInstance instance;
+            if (parts.Count == 1) instance = Make(parts[0], functional ?? name);
+            else
+            {
+                instance = new RobloxInstance("Model", name);
+                instance.Children.AddRange(parts.Select((p, i) => Make(p, functional ?? $"{name}_{i}")));
+            }
+            Describe(instance, brush);
+            Folder(category).Children.Add(instance);
+
+            exported++;
+            partCount += parts.Count;
+            Count(categories, category);
+            Count(shapes, kind.ToString());
+        }
+
+        if (naming != null)
+        {
+            var style = Styles["Spawns"];
+            foreach (var spawn in naming.Spawns)
+            {
+                // A 64 x 16 x 64 unit pad with its top at the destination, facing its yaw.
+                var (sin, cos) = Math.SinCos(spawn.Yaw * Math.PI / 180);
+                var size = new Vec3(64, 16, 64) * transform.Scale;
+                var part = new RobloxPart(PartKind.Block, size, transform.Point(spawn.Origin) - new Vec3(0, size.Y / 2, 0),
+                    new Vec3(sin, 0, cos), new Vec3(0, 1, 0), new Vec3(-cos, 0, sin));
+                var instance = new RobloxInstance("Part", $"Spawn{spawn.Number}")
+                {
+                    Part = part, CanCollide = style.Collide, Transparency = showHidden ? style.Transparency : 1, Color = (style.R, style.G, style.B),
+                };
+                instance.Attributes.Add(new("Source_Destination", spawn.Source));
+                instance.Attributes.Add(new("Studshift_Guessed", spawn.Guessed ? "true" : "false"));
+                Folder("Spawns").Children.Add(instance);
+            }
+            warnings.AddRange(naming.Warnings);
+            var borderline = map.Brushes.Count(StrafesNetNaming.IsBorderline);
+            if (borderline > 0)
+                warnings.Add($"{borderline} brushes have slopes Source walks on but StrafesNET may surf (normal 0.7 to 0.75).");
+        }
+
+        foreach (var (entity, index) in map.Entities.Select((e, i) => (e, i)))
+        {
+            var metadata = new RobloxInstance("Configuration", $"{entity.ClassName}_{index}");
+            metadata.Attributes.AddRange(entity.Properties.Select(p => KeyValuePair.Create("Source_" + p.Key, p.Value)));
+            Folder("Entities").Children.Add(metadata);
+        }
+
+        if (oversized > 0) warnings.Add($"{oversized} parts exceed Roblox's {MaxPartSize} stud size limit.");
+        if (invalid > 0) warnings.Add($"{invalid} brushes could not be reconstructed.");
+        return (root, new CollisionReport(map.Name, transform.Scale, map.Brushes.Count, exported, partCount,
+            categories, shapes, skipped, invalid, oversized, protrusion, warnings));
+
+        RobloxInstance Folder(string name)
+        {
+            if (folders.TryGetValue(name, out var folder)) return folder;
+            root.Children.Add(folder = new RobloxInstance("Folder", name));
+            return folders[name] = folder;
+        }
+
+        static void Count(Dictionary<string, int> d, string key) => d[key] = d.GetValueOrDefault(key) + 1;
+    }
+
+    // Clips, triggers, tool textures and effect volumes are not rendered by the game.
+    private static bool IsUndrawn(string category, MapBrush brush) =>
+        category is "Clips" or "NpcClips" or "Triggers" or "Ladders" or "Nodraw" or "SkyShell"
+        || brush.Entity?.ClassName.ToLowerInvariant() is "func_dustmotes" or "func_dustcloud" or "func_precipitation" or "func_smokevolume"
+        || (brush.Sides.All(s => s.Material.StartsWith("tools/", StringComparison.OrdinalIgnoreCase)));
+
+    public static string ClassName(RobloxPart part) => part.Kind switch
+    {
+        PartKind.Wedge => "WedgePart",
+        PartKind.CornerWedge => "CornerWedgePart",
+        _ => "Part",
+    };
+
+    private static void Describe(RobloxInstance instance, MapBrush brush)
+    {
+        var materials = brush.Sides.Select(s => s.Material).Where(m => m.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
+        instance.Attributes.Add(new("Source_Materials", string.Join(";", materials)));
+        if (brush.Contents != 0) instance.Attributes.Add(new("Source_Contents", $"0x{brush.Contents:X}"));
+        if (brush.Entity is { } entity)
+            instance.Attributes.AddRange(entity.Properties.Select(p => KeyValuePair.Create("Source_" + p.Key, p.Value)));
+    }
+
+    public static (string? Category, string? SkipReason) Classify(MapBrush brush, Func<string, bool>? isWater = null)
+    {
+        var className = brush.Entity?.ClassName.ToLowerInvariant() ?? "";
+        if (className.StartsWith("prop_")) return ("Props", null);
+        if (className.StartsWith("trigger_") || className is "func_buyzone" or "func_bomb_target" or "func_hostage_rescue")
+            return ("Triggers", null);
+        if (className is "func_areaportal" or "func_areaportalwindow" or "func_occluder" or "func_viscluster") return (null, className);
+        if (className is "func_illusionary" or "func_dustmotes" or "func_dustcloud" or "func_precipitation" or "func_smokevolume")
+            return ("NonSolid", null);
+        if (className == "func_water_analog") return ("Water", null);
+        if (className == "func_brush" && brush.Entity!.Get("Solidity") == "1") return ("NonSolid", null);
+
+        var materials = brush.Sides.Select(s => s.Material.Replace('\\', '/').ToLowerInvariant()).ToList();
+        bool Any(string tool) => materials.Any(m => m == "tools/" + tool);
+        bool All(string tool) => materials.Count > 0 && materials.All(m => m == "tools/" + tool);
+
+        if (brush.Contents != 0)
+        {
+            var c = brush.Contents;
+            if ((c & (Contents.Water | Contents.Slime)) != 0) return ("Water", null);
+            if ((c & (Contents.Solid | Contents.Window | Contents.Grate)) != 0)
+                return (Any("toolsskybox") || Any("toolsskybox2d") ? "SkyShell" : All("toolsnodraw") ? "Nodraw" : "Collision", null);
+            if ((c & Contents.PlayerClip) != 0) return ("Clips", null);
+            if ((c & Contents.MonsterClip) != 0) return ("NpcClips", null);
+            if ((c & Contents.Ladder) != 0) return ("Ladders", null);
+            return (null, $"contents 0x{c:X}");
+        }
+
+        foreach (var tool in new[] { "toolshint", "toolsskip", "toolsareaportal", "toolsoccluder", "toolsorigin", "toolsblocklight" })
+            if (Any(tool)) return (null, tool);
+        if (Any("toolstrigger")) return ("Triggers", null);
+        if (Any("toolsplayerclip") || Any("toolsclip")) return ("Clips", null);
+        if (Any("toolsnpcclip")) return ("NpcClips", null);
+        if (Any("toolsinvisibleladder")) return ("Ladders", null);
+        if (Any("toolsskybox") || Any("toolsskybox2d")) return ("SkyShell", null);
+        if (isWater != null && materials.Any(isWater)) return ("Water", null);
+        return (All("toolsnodraw") ? "Nodraw" : "Collision", null);
+    }
+}

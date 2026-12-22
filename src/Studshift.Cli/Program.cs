@@ -1,0 +1,508 @@
+using System.IO.Compression;
+using System.Text.Json;
+using Studshift.Core.Assets;
+using Studshift.Core.Formats;
+using Studshift.Core.Geometry;
+using Studshift.Core.Roblox;
+using Studshift.Core.Tools;
+
+const string Usage = """
+    studshift — Counter-Strike: Source to Roblox converter (visuals and physics only, no gameplay)
+
+      games
+      textures export-png --input <dir> --output <dir> [--recursive] [--overwrite] [--compression fastest|optimal|smallest]
+      textures info <file.vtf>
+      material inspect <material> [--game <dir>] [--assets <dir>] [--bsp <map.bsp>]
+      map inspect <map.bsp|map.vmf>
+      map decompile <map.bsp> --output <dir>
+      studio-test --output <dir>
+      upload --visuals <dir> --output <dir> [--ask|--all|--open-use [--mesh-ids <id>,...]] [--skip <text>[,<text>]] [--glass roblox|texture]
+      visuals <map.bsp> --output <dir> [--scale <n>] [--game <dir>] [--assets <dir>] [--replace <dir>] [--overwrite]
+      convert <map.bsp|map.vmf> --output <dir> [--scale 1/16|source2roblox|<n>[,<n>...]] [--game <dir>] [--assets <dir>] [--overwrite]
+              [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting]
+
+    visuals writes textured glTF meshes and every packed texture (see textures.html); nothing is uploaded.
+    --replace takes PNGs from <dir>, laid out like the textures folder, instead of the originals.
+    upload lists what it would send. --ask confirms (and can rename) each asset, --all sends everything; IDs are kept
+    in <output>/uploads.json and reused. It writes finish.lua for the Studio command bar.
+    --open-use lets every game use the uploaded images and meshes (permanent, asks first).
+    The key is read from the STUDSHIFT_ROBLOX_API_KEY environment variable.
+    --scale sets studs per Hammer unit (default 1/16); list several to get one model per scale.
+    Parts the game does not draw (clips, triggers, nodraw) are invisible; --show-hidden colours them.
+    The model includes LightingScript, set from the map's sun and fog; --no-lighting omits it.
+    --strafesnet-names names parts Surf, Trigger# and Spawn#. Those names act as gameplay in StrafesNET.
+    Output directories must be new, empty, or created by Studshift. VMFs are never overwritten;
+    other Studshift outputs are replaced only with --overwrite.
+    convert currently exports collision geometry, volumes and entity metadata; not visuals or props.
+    """;
+
+using var cancel = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cancel.Cancel();
+};
+
+try
+{
+    var cli = new Arguments(args);
+    if (args.Length == 0 || cli.Flag("help"))
+    {
+        Console.WriteLine(Usage);
+        return 0;
+    }
+    return (cli.Next(), cli.Next(optional: true)) switch
+    {
+        ("games", null) => Games(cli),
+        ("textures", "export-png") => ExportPng(cli),
+        ("textures", "info") => TextureInfo(cli),
+        ("material", "inspect") => InspectMaterial(cli),
+        ("map", "inspect") => InspectMap(cli),
+        ("map", "decompile") => await Decompile(cli),
+        ("studio-test", null) => WriteStudioTest(cli),
+        ("upload", null) => await Upload(cli),
+        ("visuals", { } map) => Visuals(cli, map),
+        ("convert", { } map) => await Convert(cli, map),
+        var (a, b) => throw new UsageException($"Unknown command: {a} {b}"),
+    };
+}
+catch (UsageException e)
+{
+    Console.Error.WriteLine($"{e.Message}\nRun 'studshift --help' for usage.");
+    return 2;
+}
+catch (OperationCanceledException)
+{
+    Console.Error.WriteLine("Cancelled.");
+    return 130;
+}
+catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or FormatException
+    or NotSupportedException or BspSourceException or OpenCloudException or HttpRequestException)
+{
+    Console.Error.WriteLine($"Error: {e.Message}");
+    return 1;
+}
+
+int Games(Arguments cli)
+{
+    cli.End();
+    var found = GameLocator.FindCounterStrikeSource();
+    found.ToList().ForEach(Console.WriteLine);
+    if (found.Count == 0) Console.Error.WriteLine("Counter-Strike: Source was not found. Use --game <dir>.");
+    return found.Count > 0 ? 0 : 1;
+}
+
+int WriteStudioTest(Arguments cli)
+{
+    var path = cli.Required("output");
+    var overwrite = cli.Flag("overwrite");
+    cli.End();
+    var output = OutputDirectory.Open(path, overwrite);
+    var (model, meshes) = StudioTest.Build();
+    var xml = new MemoryStream();
+    RobloxModelWriter.Write(xml, model);
+    Console.WriteLine(output.Write("StudshiftStudioTest.rbxmx", xml.ToArray()));
+    foreach (var (name, data) in meshes) Console.WriteLine(output.Write(name, data));
+    Console.WriteLine("Follow docs/STUDIO_TESTS.md.");
+    return 0;
+}
+
+int Visuals(Arguments cli, string input)
+{
+    var path = cli.Required("output");
+    var transform = new CoordinateTransform(CoordinateTransform.ParseScale(cli.Option("scale") ?? "1/16"));
+    var game = GameLocator.Resolve(cli.Option("game"));
+    var extra = cli.Option("assets") is { } dir ? new[] { dir } : [];
+    var replace = cli.Option("replace");
+    var overwrite = cli.Flag("overwrite");
+    cli.End();
+    if (replace != null && !Directory.Exists(replace)) throw new DirectoryNotFoundException($"Replacement folder not found: {replace}");
+
+    var bsp = Bsp.Parse(File.ReadAllBytes(input));
+    var faces = bsp.Faces(out var displacements);
+    var output = OutputDirectory.Open(path, overwrite, replace is null ? [input, .. extra] : [input, replace, .. extra]);
+    var pakfile = bsp.Pakfile;
+    using var assets = AssetFileSystem.ForCounterStrikeSource(game, extra, pakfile);
+    var name = Path.GetFileNameWithoutExtension(input);
+    var unread = new List<string>();
+    var props = bsp.Props();
+    var models = PropVisuals.Load(props, assets, unread);
+    var report = VisualExport.Export(name, faces, displacements, assets, pakfile, transform, output, replace, cancel.Token, models);
+
+    Console.WriteLine($"{report.Surfaces} surfaces, {report.Triangles} triangles in {report.Meshes.Count} meshes");
+    Console.WriteLine($"{report.Textures.Count} textures ({report.Textures.Count(t => t.Replaced)} replaced); review textures.html before uploading anything");
+    report.Missing.ForEach(m => Console.WriteLine($"Missing: {m}"));
+    unread.ForEach(m => Console.WriteLine($"Missing: {m}"));
+    Console.WriteLine($"{models.Sum(m => m.Places.Count)} of {props.Count} props, from {models.Count} models");
+    if (displacements > 0) Console.WriteLine($"{displacements} displacement surfaces included (visuals only; they have no collision yet).");
+    Console.WriteLine("Warning: overlays and decals are not exported yet. Nothing was uploaded.");
+    Console.WriteLine(output.Root);
+    return report.Meshes.Count > 0 ? 0 : 1;
+}
+
+async Task<int> Upload(Arguments cli)
+{
+    var visuals = Path.GetFullPath(cli.Required("visuals"));
+    var path = cli.Required("output");
+    var ask = cli.Flag("ask");
+    var all = cli.Flag("all");
+    var openUse = cli.Flag("open-use");
+    var meshIds = cli.Option("mesh-ids")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        .Select(t => long.TryParse(t, out var id) ? id : throw new UsageException($"Not an asset ID: {t}")).ToArray() ?? [];
+    var skip = cli.Option("skip")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    var glass = cli.Option("glass")?.ToLowerInvariant() ?? "roblox";
+    cli.End();
+    if (ask && all) throw new UsageException("Choose --ask or --all.");
+    if (glass is not ("roblox" or "texture")) throw new UsageException($"Unknown glass option: {glass}");
+
+    var report = JsonSerializer.Deserialize<VisualReport>(File.ReadAllText(Path.Combine(visuals, "visuals.json")))!;
+    var mapName = Path.GetFileNameWithoutExtension(Directory.GetFiles(visuals, "*.gltf").Single());
+    var plan = MapUpload.Plan(visuals, report, mapName, glass == "texture", skip);
+    var cacheFile = Path.Combine(Path.GetFullPath(path), "uploads.json");
+    var ids = File.Exists(cacheFile) ? JsonSerializer.Deserialize<Dictionary<string, long>>(File.ReadAllText(cacheFile))! : [];
+    var pending = plan.Items.Where(i => !ids.ContainsKey(i.Key)).ToList();
+
+    foreach (var item in pending) Console.WriteLine($"{item.AssetType,-6} {item.Data.Length / 1024,5} KB  {item.Label}");
+    Console.WriteLine($"{pending.Count(i => i.AssetType == "Image")} images and {pending.Count(i => i.AssetType == "Model")} models to upload, "
+        + $"{plan.Items.Count() - pending.Count} already uploaded.");
+    report.NotApplied?.ForEach(n => Console.WriteLine($"Not applied: {n}"));
+    if (openUse) return await OpenUse(plan, ids, meshIds);
+    if (!ask && !all)
+    {
+        Console.WriteLine("Nothing was uploaded. Use --ask to choose each asset, or --all.");
+        return 0;
+    }
+
+    var output = OutputDirectory.Open(path, overwrite: true, visuals);
+    var failures = new List<string>();
+    if (pending.Count > 0)
+    {
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        var cloud = new OpenCloud(http, OpenCloud.ReadKey());
+        var user = await cloud.UserIdAsync(cancel.Token);
+        var names = new Dictionary<string, string>();
+        bool? Confirm(UploadItem item)
+        {
+            if (all) return true;
+            var (answer, name) = MapUpload.Ask(item, Console.ReadLine, Console.Write);
+            names[item.Key] = name;
+            all = answer == UploadAnswer.All;
+            return answer == UploadAnswer.Quit ? null : answer != UploadAnswer.No;
+        }
+        failures = await MapUpload.RunAsync(pending, ids, Confirm,
+            item => cloud.UploadAsync(item.AssetType, names.GetValueOrDefault(item.Key) ?? Path.GetFileNameWithoutExtension(item.FileName), item.FileName,
+                item.ContentType, item.Data, user, cancel.Token),
+            item =>
+            {
+                output.Write("uploads.json", JsonSerializer.SerializeToUtf8Bytes(ids, new JsonSerializerOptions { WriteIndented = true }));
+                Console.WriteLine($"Uploaded {item.Label}: {ids[item.Key]}");
+            });
+    }
+
+    failures.ForEach(f => Console.Error.WriteLine($"Failed: {f}"));
+    Console.WriteLine(output.Write("finish.lua", System.Text.Encoding.UTF8.GetBytes(MapUpload.Script(mapName, plan, ids))));
+    var left = plan.Items.Count(i => !ids.ContainsKey(i.Key));
+    if (left > 0) Console.WriteLine($"{left} assets were not uploaded; run the command again to add them.");
+    return failures.Count == 0 ? 0 : 1;
+}
+
+// Only what this map already uploaded. Models stay private; the meshes inside them are what a game loads.
+async Task<int> OpenUse(UploadPlan plan, Dictionary<string, long> ids, long[] meshIds)
+{
+    long[] Uploaded(IEnumerable<UploadItem> items) => [.. items.Where(i => ids.ContainsKey(i.Key)).Select(i => ids[i.Key]).Distinct()];
+    var (images, models) = (Uploaded(plan.Images), Uploaded(plan.Models.Select(m => m.Item)));
+    if (images.Length + models.Length == 0) throw new UsageException("Nothing from these visuals has been uploaded yet.");
+
+    Console.Write($"Make {images.Length} images and the meshes of {models.Length} models usable by everyone? "
+        + "This cannot be undone. Type yes: ");
+    if (Console.ReadLine()?.Trim() != "yes")
+    {
+        Console.WriteLine("Nothing changed.");
+        return 0;
+    }
+    using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+    var cloud = new OpenCloud(http, OpenCloud.ReadKey());
+    var assets = new List<long>([.. images, .. meshIds]);
+    var unread = meshIds.Length == 0 && models.Length > 0;
+    if (unread)
+        try
+        {
+            foreach (var model in models) assets.AddRange(await cloud.DependenciesAsync(model, cancel.Token));
+            unread = false;
+        }
+        catch (OpenCloudException e)
+        {
+            Console.Error.WriteLine($"Could not list the meshes inside the models, so they stay private: {e.Message}\n"
+                + "Pass their IDs with --mesh-ids.");
+        }
+    var refused = await cloud.OpenUseAsync(assets, cancel.Token);
+    refused.ForEach(r => Console.Error.WriteLine($"Refused: {r}"));
+    Console.WriteLine($"{assets.Distinct().Count() - refused.Count} assets are now Open Use.");
+    return refused.Count == 0 && !unread ? 0 : 1;
+}
+
+int ExportPng(Arguments cli)
+{
+    var input = cli.Required("input");
+    var output = cli.Required("output");
+    var level = cli.Option("compression")?.ToLowerInvariant() switch
+    {
+        null or "optimal" => CompressionLevel.Optimal,
+        "fastest" => CompressionLevel.Fastest,
+        "smallest" => CompressionLevel.SmallestSize,
+        var other => throw new UsageException($"Unknown compression: {other}"),
+    };
+    var options = new TextureExportOptions(cli.Flag("recursive"), cli.Flag("overwrite"), level);
+    cli.End();
+
+    var gate = new object();
+    var progress = new SyncProgress<(int Done, int Total)>(p =>
+    {
+        if (p.Done % 100 == 0 || p.Done == p.Total)
+            lock (gate) Console.Error.WriteLine($"{p.Done}/{p.Total}");
+    });
+    var records = TextureExporter.ExportDirectory(input, output, options, progress, cancel.Token);
+    var failed = records.Where(r => r.Error != null).ToList();
+    foreach (var record in failed) Console.Error.WriteLine($"{record.Source}: {record.Error}");
+    Console.WriteLine($"{records.Count} textures, {records.Sum(r => r.Outputs.Count)} PNG files written, {records.Sum(r => r.Skipped)} existing skipped, {failed.Count} with errors. " +
+        $"Output: {Path.GetFullPath(output)}");
+    return failed.Count == 0 ? 0 : 1;
+}
+
+int TextureInfo(Arguments cli)
+{
+    var file = cli.Next();
+    cli.End();
+    var vtf = Vtf.Parse(File.ReadAllBytes(file));
+    Console.WriteLine($"VTF {vtf.Major}.{vtf.Minor} {vtf.Width}x{vtf.Height}x{vtf.Depth} {vtf.Format}");
+    Console.WriteLine($"frames={vtf.Frames} faces={vtf.Faces} mips={vtf.MipCount} bumpScale={vtf.BumpScale}");
+    Console.WriteLine($"flags={vtf.Flags}");
+    Console.WriteLine($"reflectivity={string.Join(' ', vtf.Reflectivity)}");
+    return 0;
+}
+
+int InspectMaterial(Arguments cli)
+{
+    var name = AssetFileSystem.Normalize(cli.Next());
+    var game = GameLocator.Resolve(cli.Option("game"));
+    var extra = cli.Option("assets") is { } dir ? new[] { dir } : [];
+    var pakfile = cli.Option("bsp") is { } bsp ? Bsp.Parse(File.ReadAllBytes(bsp)).Pakfile : null;
+    cli.End();
+
+    using var assets = AssetFileSystem.ForCounterStrikeSource(game, extra, pakfile);
+    if (!name.StartsWith("materials/", StringComparison.OrdinalIgnoreCase)) name = "materials/" + name;
+    if (!name.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase)) name += ".vmt";
+    var asset = assets.TryRead(name) ?? throw new FileNotFoundException($"Material not found: {name}");
+
+    var vmt = Vmt.Parse(Text(asset), path => assets.TryRead(path) is { } a ? Text(a) : null);
+    Console.WriteLine($"{asset.Path}\n  source: {asset.Source}\n  shader: {vmt.Shader}");
+    foreach (var include in vmt.Includes) Console.WriteLine($"  include: {include}");
+    foreach (var (key, value) in vmt.Parameters) Console.WriteLine($"  {key} = {value}");
+    var missing = 0;
+    foreach (var (parameter, path) in vmt.Textures())
+    {
+        if (assets.TryRead(path) is { } texture)
+        {
+            var vtf = Vtf.Parse(texture.Data);
+            Console.WriteLine($"  {parameter} -> {path} [{vtf.Width}x{vtf.Height} {vtf.Format}] from {texture.Source}");
+        }
+        else
+        {
+            missing++;
+            Console.WriteLine($"  {parameter} -> {path} MISSING");
+        }
+    }
+    return missing == 0 ? 0 : 1;
+}
+
+int InspectMap(Arguments cli)
+{
+    var path = cli.Next();
+    cli.End();
+    var map = LoadMap(path);
+    Console.WriteLine($"{map.Name}: {map.Brushes.Count} brushes, {map.Entities.Count} entities");
+    foreach (var group in map.Entities.GroupBy(e => e.ClassName).OrderByDescending(g => g.Count()))
+        Console.WriteLine($"  {group.Count(),5}  {group.Key}");
+    map.Warnings.ForEach(w => Console.WriteLine($"Warning: {w}"));
+    return 0;
+}
+
+async Task<int> Decompile(Arguments cli)
+{
+    var bsp = cli.Next();
+    var output = cli.Required("output");
+    cli.End();
+    var name = Path.GetFileNameWithoutExtension(bsp);
+    var vmf = await DecompileInto(OutputDirectory.Open(output, inputs: bsp), name, bsp, name, Console.Error.WriteLine);
+    Console.WriteLine(vmf);
+    return 0;
+}
+
+async Task<int> Convert(Arguments cli, string input)
+{
+    var output = Path.GetFullPath(cli.Required("output"));
+    var scales = (cli.Option("scale") ?? "1/16").Split(',', StringSplitOptions.TrimEntries)
+        .Select(text => (Label: text.Replace('/', '-'), Value: CoordinateTransform.ParseScale(text))).ToList();
+    if (scales.DistinctBy(x => x.Label, StringComparer.OrdinalIgnoreCase).Count() != scales.Count)
+        throw new UsageException("The same scale is listed twice.");
+    var game = GameLocator.Resolve(cli.Option("game"));
+    var extra = cli.Option("assets") is { } dir ? new[] { dir } : [];
+    var overwrite = cli.Flag("overwrite");
+    var useNames = cli.Flag("strafesnet-names");
+    var spawnFile = cli.Option("spawns");
+    var showHidden = cli.Flag("show-hidden");
+    var lighting = !cli.Flag("no-lighting");
+    cli.End();
+    if (spawnFile != null && !useNames) throw new UsageException("--spawns needs --strafesnet-names.");
+    var overrides = spawnFile is null ? null : JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(spawnFile));
+
+    var name = Path.GetFileNameWithoutExtension(input);
+    var target = OutputDirectory.Open(output, overwrite, [input, .. extra]);
+    string Suffix(string label) => scales.Count == 1 ? "" : $".scale-{label}";
+    foreach (var (label, _) in scales)
+        if (!target.CanWrite(name + Suffix(label) + ".rbxmx"))
+            throw new IOException($"{target.Resolve(name + Suffix(label) + ".rbxmx")} already exists. Use --overwrite.");
+
+    byte[]? pakfile = null;
+    string extracted;
+    var sources = new Dictionary<string, int>();
+    MapModel map;
+    if (Path.GetExtension(input).Equals(".bsp", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine("Decompiling with BSPSource...");
+        var vmf = await DecompileInto(target, "intermediate", input, name);
+        extracted = Path.ChangeExtension(vmf, null);
+        var bytes = File.ReadAllBytes(input);
+        var bsp = Bsp.Parse(bytes);
+        pakfile = bsp.Pakfile;
+        // Compiled brushes are what the game collides with; the VMF supplies what the BSP lists elsewhere.
+        map = bsp.ToMapModel(name);
+        sources["BspBrushes"] = map.Brushes.Count;
+        sources["VmfEntities"] = MapModel.AddRecoveredEntities(map, LoadMap(vmf));
+    }
+    else
+    {
+        map = LoadMap(input);
+        extracted = Path.ChangeExtension(Path.GetFullPath(input), null);
+        sources["VmfBrushes"] = map.Brushes.Count;
+    }
+    var hasExtracted = Directory.Exists(extracted);
+    sources["ExtractedFiles"] = hasExtracted ? Directory.GetFiles(extracted, "*", SearchOption.AllDirectories).Length : 0;
+
+    using var assets = AssetFileSystem.ForCounterStrikeSource(game, hasExtracted ? [extracted, .. extra] : extra, pakfile);
+    var water = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+    bool IsWater(string material)
+    {
+        if (water.TryGetValue(material, out var known)) return known;
+        var result = false;
+        if (assets.TryRead($"materials/{material}.vmt") is { } asset)
+            try { result = Vmt.Parse(Text(asset), p => assets.TryRead(p) is { } a ? Text(a) : null).IsSet("%compilewater"); }
+            catch (Exception e) when (e is InvalidDataException or FileNotFoundException) { }
+        return water[material] = result;
+    }
+
+    sources["SolidProps"] = PropCollision.Add(map, assets);
+    map.Warnings.RemoveAll(w => w.StartsWith("Static props") || w == "Props are not exported yet.");
+    map.Warnings.Add("Prop visuals are not exported yet (only collision).");
+
+    var naming = useNames ? StrafesNetNaming.Plan(map, overrides) : null;
+    var json = new JsonSerializerOptions { WriteIndented = true };
+    var exported = true;
+    foreach (var (label, scale) in scales)
+    {
+        var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden);
+        report = report with { Sources = sources };
+        if (lighting) root.Children.Add(LightingExport.Script(LightingExport.Read(map, new CoordinateTransform(scale))));
+        var modelName = name + Suffix(label) + ".rbxmx";
+        if (report.Exported > 0)
+        {
+            var xml = new MemoryStream();
+            RobloxModelWriter.Write(xml, root);
+            target.Write(modelName, xml.ToArray());
+        }
+        target.Write(target.FreeName($"conversion-report{Suffix(label)}.json"), JsonSerializer.SerializeToUtf8Bytes(report, json));
+
+        Console.WriteLine($"{report.Exported}/{report.Brushes} brushes -> {report.Parts} parts, scale {scale:0.######} studs/unit");
+        Console.WriteLine($"Shapes: {string.Join(", ", report.Shapes.Select(p => $"{p.Key} {p.Value}"))}");
+        Console.WriteLine($"Max protrusion: {report.MaxProtrusionStuds:0.####} studs");
+        report.Warnings.ForEach(w => Console.WriteLine($"Warning: {w}"));
+        if (report.Exported > 0) Console.WriteLine(target.Resolve(modelName));
+        exported &= report.Exported > 0;
+    }
+
+    if (naming != null)
+    {
+        // Users edit this file, so it is never overwritten, even with --overwrite.
+        var file = "spawns.json";
+        for (var n = 2; File.Exists(target.Resolve(file)); n++) file = $"spawns-{n}.json";
+        Console.WriteLine(target.Write(file, JsonSerializer.SerializeToUtf8Bytes(naming.Mapping, json)));
+    }
+    if (!exported) Console.Error.WriteLine("Error: nothing was exported; no model was written.");
+    return exported ? 0 : 1;
+}
+
+async Task<string> DecompileInto(OutputDirectory target, string folder, string bsp, string name, Action<string>? log = null)
+{
+    var vmf = Path.Combine(target.NewSubdirectory(folder), name + ".vmf");
+    await BspSource.Locate().DecompileAsync(bsp, vmf, log, cancel.Token);
+    foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(vmf)!, "*", SearchOption.AllDirectories))
+        target.Claim(file);
+    return vmf;
+}
+
+static MapModel LoadMap(string path)
+{
+    var name = Path.GetFileNameWithoutExtension(path);
+    return Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".bsp" => Bsp.Parse(File.ReadAllBytes(path)).ToMapModel(name),
+        ".vmf" => Vmf.Parse(File.ReadAllText(path), name),
+        _ => throw new UsageException($"Expected a .bsp or .vmf file: {path}"),
+    };
+}
+
+static string Text(Asset asset) => System.Text.Encoding.UTF8.GetString(asset.Data);
+
+sealed class UsageException(string message) : Exception(message);
+
+sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
+{
+    public void Report(T value) => report(value);
+}
+
+sealed class Arguments
+{
+    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "ask", "all", "open-use"];
+    private readonly Queue<string> _positional = new();
+    private readonly Dictionary<string, string?> _options = new(StringComparer.OrdinalIgnoreCase);
+
+    public Arguments(string[] args)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (!args[i].StartsWith("--"))
+            {
+                _positional.Enqueue(args[i]);
+                continue;
+            }
+            var key = args[i][2..];
+            if (Flags.Contains(key)) _options[key] = null;
+            else if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) _options[key] = args[++i];
+            else throw new UsageException($"Option --{key} needs a value.");
+        }
+    }
+
+    public string? Next(bool optional) => _positional.TryDequeue(out var value) ? value
+        : optional ? null : throw new UsageException("Missing argument.");
+
+    public string Next() => Next(false)!;
+    public bool Flag(string name) => _options.Remove(name);
+    public string? Option(string name) => _options.Remove(name, out var value) ? value : null;
+    public string Required(string name) => Option(name) ?? throw new UsageException($"Missing --{name}.");
+
+    public void End()
+    {
+        if (_options.Count > 0) throw new UsageException($"Unknown option: --{_options.Keys.First()}");
+        if (_positional.Count > 0) throw new UsageException($"Unexpected argument: {_positional.Peek()}");
+    }
+}

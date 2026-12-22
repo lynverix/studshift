@@ -1,0 +1,6 @@
+.research/
+bin/
+obj/
+out/
+.tools/
+*.user

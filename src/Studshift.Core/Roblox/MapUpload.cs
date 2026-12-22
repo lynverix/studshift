@@ -1,0 +1,232 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Studshift.Core.Roblox;
+
+/// <summary>One asset to create. The key is its type and content, so unchanged data is never sent twice.</summary>
+public sealed record UploadItem(string AssetType, string Label, string FileName, string ContentType, byte[] Data)
+{
+    public string Key => $"{AssetType}:{Convert.ToHexString(SHA256.HashData(Data))}";
+}
+
+public sealed record UploadPlan(IReadOnlyList<UploadItem> Images, IReadOnlyList<(UploadItem Item, IReadOnlyList<VisualMesh> Meshes)> Models)
+{
+    /// <summary>Texture file to its image.</summary>
+    public required IReadOnlyDictionary<string, UploadItem> Textures { get; init; }
+    public IEnumerable<UploadItem> Items => Images.Concat(Models.Select(m => m.Item));
+}
+
+public enum UploadAnswer { Yes, No, All, Quit }
+
+/// <summary>
+/// Turns a visual export into uploads and a Studio command-bar script. A script is used because
+/// reading mesh IDs back from Roblox needs a broader key permission than uploading does.
+/// </summary>
+public static class MapUpload
+{
+    public const int MeshesPerModel = 40;
+
+    public static UploadPlan Plan(
+        string visuals, VisualReport report, string mapName, bool texturedGlass, IReadOnlyList<string>? skip = null)
+    {
+        var textures = new Dictionary<string, UploadItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in report.Meshes.Where(m => m.Texture != null && (texturedGlass || !m.Glass)).Select(m => m.Texture!)
+                     .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            if (skip?.Any(s => file.Contains(s, StringComparison.OrdinalIgnoreCase)) == true) continue;
+            var name = Path.GetFileNameWithoutExtension(file);
+            textures[file] = new UploadItem("Image", file, name + ".png", "image/png", File.ReadAllBytes(Path.Combine(visuals, file)));
+        }
+
+        var gltfFile = Directory.GetFiles(visuals, "*.gltf").Single();
+        var gltf = JsonNode.Parse(File.ReadAllText(gltfFile))!;
+        var bin = File.ReadAllBytes(Path.ChangeExtension(gltfFile, ".bin"));
+        var models = report.Meshes.Chunk(MeshesPerModel).Select((meshes, i) =>
+        {
+            var item = new UploadItem("Model", $"{mapName} meshes {i + 1} ({meshes.Length} meshes)", $"{mapName}_{i + 1}.glb",
+                "model/gltf-binary", Glb.Extract(gltf, bin, [.. meshes.Select(m => m.Name)]));
+            return (item, (IReadOnlyList<VisualMesh>)meshes);
+        }).ToList();
+
+        // Identical files under two names are one upload.
+        return new UploadPlan([.. textures.Values.DistinctBy(i => i.Key)], models) { Textures = textures };
+    }
+
+    /// <summary>
+    /// Uploads what is not in <paramref name="ids"/> yet. <paramref name="saved"/> runs after every asset so no ID is lost.
+    /// Stops after three failures in a row. Returns the failures.
+    /// </summary>
+    public static async Task<List<string>> RunAsync(
+        IEnumerable<UploadItem> items, Dictionary<string, long> ids, Func<UploadItem, bool?> confirm,
+        Func<UploadItem, Task<long>> upload, Action<UploadItem> saved)
+    {
+        var failures = new List<string>();
+        var inARow = 0;
+        foreach (var item in items)
+        {
+            if (ids.ContainsKey(item.Key)) continue;
+            var answer = confirm(item);
+            if (answer is null) break;
+            if (answer == false) continue;
+            try
+            {
+                ids[item.Key] = await upload(item);
+                inARow = 0;
+                saved(item);
+            }
+            catch (Exception e) when (e is OpenCloudException or HttpRequestException)
+            {
+                failures.Add($"{item.Label}: {e.Message}");
+                if (++inARow == 3) break;
+            }
+        }
+        return failures;
+    }
+
+    /// <summary>Asks about one asset. Returns the answer and the name to give it on Roblox.</summary>
+    public static (UploadAnswer Answer, string Name) Ask(UploadItem item, Func<string?> read, Action<string> write)
+    {
+        var name = Path.GetFileNameWithoutExtension(item.FileName);
+        while (true)
+        {
+            write($"Upload {item.AssetType} {item.Label} as \"{name}\"? [y]es, [n]o, [r]ename, [a]ll, [q]uit: ");
+            switch (read()?.Trim().ToLowerInvariant())
+            {
+                case "y": return (UploadAnswer.Yes, name);
+                case "n": return (UploadAnswer.No, name);
+                case "a": return (UploadAnswer.All, name);
+                case null or "q": return (UploadAnswer.Quit, name);
+                case "r":
+                    write("New name: ");
+                    if (read()?.Trim() is { Length: > 0 } typed) name = typed;
+                    break;
+            }
+        }
+    }
+
+    public static string Script(string mapName, UploadPlan plan, IReadOnlyDictionary<string, long> ids)
+    {
+        static string N(double v) => Math.Round(v, 4).ToString(CultureInfo.InvariantCulture);
+        static string Quote(string s) => "\"" + new string([.. s.Where(c => c >= ' ')]).Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
+        var models = new List<long>();
+        var meshes = new StringBuilder();
+        foreach (var (item, list) in plan.Models)
+        {
+            if (!ids.TryGetValue(item.Key, out var model)) continue;
+            models.Add(model);
+            foreach (var m in list)
+            {
+                var image = m.Texture != null && plan.Textures.TryGetValue(m.Texture, out var texture)
+                    && ids.TryGetValue(texture.Key, out var id) ? id : 0;
+                var color = m.Color ?? [1, 1, 1];
+                // Without its picture a textured mesh stays Roblox's default grey.
+                if (m.Texture != null && image == 0 && !m.Glass) color = [0.64, 0.64, 0.65];
+                meshes.Append($"\t[{Quote(m.Name)}] = {{{string.Join(",", m.Center.Select(N))},{image},{string.Join(",", color.Select(N))},")
+                    .Append($"{N(1 - m.Alpha)},{Quote(m.AlphaMode)},{(m.Glass ? "true" : "false")},{string.Join(",", m.Size.Select(N))},")
+                    .Append($"{(m.DoubleSided ? "true" : "false")}");
+                if (m.Places is { } places)
+                    meshes.Append(",{").AppendJoin(',', places.Select(p => "{" + string.Join(",", p.Select(N)) + "}")).Append('}');
+                meshes.Append("},\n");
+            }
+        }
+
+        return $$"""
+            -- Studshift: paste into the Studio command bar after inserting {{mapName}}.rbxmx.
+            local InsertService = game:GetService("InsertService")
+            local map = workspace:FindFirstChild({{Quote(mapName)}})
+            assert(map, "Insert the collision model first: it must be in Workspace")
+            -- Everything is placed relative to this part, so the model may have been moved.
+            local reference = map:FindFirstChild("StudshiftOrigin")
+            assert(reference, "This collision model is from an older version; delete it and insert the new one")
+            local origin = reference.CFrame
+            assert(not map:FindFirstChild("Visuals"), "Visuals already exists; delete that folder to run again")
+
+            -- name = {x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, props}
+            -- A prop mesh is copied to each CFrame in props; x, y, z are only used without it.
+            local meshes = {
+            {{meshes}}}
+
+            -- Meshes uploaded through Open Cloud are stored turned half way round; this turns them back.
+            local turn = CFrame.Angles(0, math.pi, 0)
+
+            local folder = Instance.new("Folder")
+            folder.Name = "Visuals"
+            local resized = 0
+            for _, id in { {{string.Join(", ", models)}} } do
+            	local model = InsertService:LoadAsset(id)
+            	for _, part in model:GetDescendants() do
+            		local m = part:IsA("MeshPart") and meshes[part.Name]
+            		if not m then continue end
+            		meshes[part.Name] = nil
+            		local x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, props = table.unpack(m)
+            		local color = Color3.new(r, g, b)
+            		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
+            		-- Roblox may rescale meshes on upload, so the size is set as well as the position.
+            		local size = Vector3.new(sx, sy, sz):Max(Vector3.one * 0.001)
+            		if (part.Size - size).Magnitude > 0.1 then resized += 1 end
+            		part.Size = size
+            		part.Transparency = transparency
+            		local texture = if image ~= 0 then "rbxassetid://" .. image else nil
+            		if glass and not texture then
+            			part.Material = Enum.Material.Glass
+            			part.Color = color
+            			part.Transparency = 0.6
+            		elseif not texture then
+            			part.Color = color
+            		elseif alphaMode == "OPAQUE" and color == Color3.new(1, 1, 1) then
+            			part.TextureID = texture
+            		else
+            			-- A SurfaceAppearance is what makes see-through and tinted textures work.
+            			local ok, problem = pcall(function()
+            				local surface = Instance.new("SurfaceAppearance")
+            				surface.ColorMap = texture
+            				surface.AlphaMode = if alphaMode == "OPAQUE" then Enum.AlphaMode.Overlay else Enum.AlphaMode.Transparency
+            				surface.Color = color
+            				surface.Parent = part
+            			end)
+            			if not ok then
+            				warn(part.Name, "SurfaceAppearance failed:", problem)
+            				part.TextureID = texture
+            			end
+            		end
+            		if doubleSided then
+            			local ok, problem = pcall(function() part.DoubleSided = true end)
+            			if not ok then warn(part.Name, "could not be made double sided:", problem) end
+            		end
+            		if props then
+            			for _, c in props do
+            				local copy = part:Clone()
+            				copy.CFrame = origin * CFrame.new(table.unpack(c)) * turn
+            				copy.Parent = folder
+            			end
+            		else
+            			part.CFrame = origin * CFrame.new(x, y, z) * turn
+            			part.Parent = folder
+            		end
+            	end
+            	model:Destroy()
+            end
+            folder.Parent = map
+
+            local missing = 0
+            for name in meshes do
+            	missing += 1
+            	warn("Mesh not found in the uploaded models:", name)
+            end
+            -- The collision parts are hidden once every mesh is there.
+            if missing == 0 and {{(models.Count == plan.Models.Count ? "true" : "false")}} then
+            	local props = {{(plan.Models.Any(x => x.Meshes.Any(v => v.Places != null)) ? "nil" : "map:FindFirstChild(\"Props\")")}}
+            	for _, part in map:GetDescendants() do
+            		if part:IsA("BasePart") and not part:IsDescendantOf(folder) and not (props and part:IsDescendantOf(props)) then
+            			part.Transparency = 1
+            		end
+            	end
+            end
+            print("Studshift: placed", #folder:GetChildren(), "mesh parts, meshes missing", missing, "resized", resized)
+
+            """;
+    }
+}
