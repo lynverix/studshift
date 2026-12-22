@@ -134,7 +134,7 @@ public static class MapUpload
         }
 
         return $$"""
-            -- Studshift: paste into the Studio command bar after inserting {{mapName}}.rbxmx.
+            -- Studshift: paste into the Studio command bar after inserting {{mapName}}.rbxm.
             local InsertService = game:GetService("InsertService")
             local map = workspace:FindFirstChild({{Quote(mapName)}})
             assert(map, "Insert the collision model first: it must be in Workspace")

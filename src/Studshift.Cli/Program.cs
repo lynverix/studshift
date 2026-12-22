@@ -19,7 +19,7 @@ const string Usage = """
       upload --visuals <dir> --output <dir> [--ask|--all|--open-use [--mesh-ids <id>,...]] [--skip <text>[,<text>]] [--glass roblox|texture]
       visuals <map.bsp> --output <dir> [--scale <n>] [--game <dir>] [--assets <dir>] [--replace <dir>] [--overwrite]
       convert <map.bsp|map.vmf> --output <dir> [--scale 1/16|source2roblox|<n>[,<n>...]] [--game <dir>] [--assets <dir>] [--overwrite]
-              [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting]
+              [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting] [--xml]
 
     visuals writes textured glTF meshes and every packed texture (see textures.html); nothing is uploaded.
     --replace takes PNGs from <dir>, laid out like the textures folder, instead of the originals.
@@ -29,6 +29,7 @@ const string Usage = """
     The key is read from the STUDSHIFT_ROBLOX_API_KEY environment variable.
     --scale sets studs per Hammer unit (default 1/16); list several to get one model per scale.
     Parts the game does not draw (clips, triggers, nodraw) are invisible; --show-hidden colours them.
+    The model is a binary .rbxm; --xml writes a readable .rbxmx instead.
     The model includes LightingScript, set from the map's sun and fog; --no-lighting omits it.
     --strafesnet-names names parts Surf, Trigger# and Spawn#. Those names act as gameplay in StrafesNET.
     Output directories must be new, empty, or created by Studshift. VMFs are never overwritten;
@@ -134,7 +135,7 @@ int Visuals(Arguments cli, string input)
     report.Missing.ForEach(m => Console.WriteLine($"Missing: {m}"));
     unread.ForEach(m => Console.WriteLine($"Missing: {m}"));
     Console.WriteLine($"{models.Sum(m => m.Places.Count)} of {props.Count} props, from {models.Count} models");
-    if (displacements > 0) Console.WriteLine($"{displacements} displacement surfaces included (visuals only; they have no collision yet).");
+    if (displacements > 0) Console.WriteLine($"{displacements} displacement surfaces included.");
     Console.WriteLine("Warning: overlays and decals are not exported yet. Nothing was uploaded.");
     Console.WriteLine(output.Root);
     return report.Meshes.Count > 0 ? 0 : 1;
@@ -352,6 +353,7 @@ async Task<int> Convert(Arguments cli, string input)
     var spawnFile = cli.Option("spawns");
     var showHidden = cli.Flag("show-hidden");
     var lighting = !cli.Flag("no-lighting");
+    var extension = cli.Flag("xml") ? ".rbxmx" : ".rbxm";
     cli.End();
     if (spawnFile != null && !useNames) throw new UsageException("--spawns needs --strafesnet-names.");
     var overrides = spawnFile is null ? null : JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(spawnFile));
@@ -360,8 +362,8 @@ async Task<int> Convert(Arguments cli, string input)
     var target = OutputDirectory.Open(output, overwrite, [input, .. extra]);
     string Suffix(string label) => scales.Count == 1 ? "" : $".scale-{label}";
     foreach (var (label, _) in scales)
-        if (!target.CanWrite(name + Suffix(label) + ".rbxmx"))
-            throw new IOException($"{target.Resolve(name + Suffix(label) + ".rbxmx")} already exists. Use --overwrite.");
+        if (!target.CanWrite(name + Suffix(label) + extension))
+            throw new IOException($"{target.Resolve(name + Suffix(label) + extension)} already exists. Use --overwrite.");
 
     byte[]? pakfile = null;
     string extracted;
@@ -403,7 +405,6 @@ async Task<int> Convert(Arguments cli, string input)
 
     sources["SolidProps"] = PropCollision.Add(map, assets);
     map.Warnings.RemoveAll(w => w.StartsWith("Static props") || w == "Props are not exported yet.");
-    map.Warnings.Add("Prop visuals are not exported yet (only collision).");
 
     var naming = useNames ? StrafesNetNaming.Plan(map, overrides) : null;
     var json = new JsonSerializerOptions { WriteIndented = true };
@@ -413,12 +414,13 @@ async Task<int> Convert(Arguments cli, string input)
         var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden);
         report = report with { Sources = sources };
         if (lighting) root.Children.Add(LightingExport.Script(LightingExport.Read(map, new CoordinateTransform(scale))));
-        var modelName = name + Suffix(label) + ".rbxmx";
+        var modelName = name + Suffix(label) + extension;
         if (report.Exported > 0)
         {
-            var xml = new MemoryStream();
-            RobloxModelWriter.Write(xml, root);
-            target.Write(modelName, xml.ToArray());
+            var bytes = new MemoryStream();
+            if (extension == ".rbxm") RobloxBinaryWriter.Write(bytes, root);
+            else RobloxModelWriter.Write(bytes, root);
+            target.Write(modelName, bytes.ToArray());
         }
         target.Write(target.FreeName($"conversion-report{Suffix(label)}.json"), JsonSerializer.SerializeToUtf8Bytes(report, json));
 

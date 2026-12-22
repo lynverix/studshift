@@ -17,6 +17,8 @@ public sealed partial class StrafesNetNaming
 
     private readonly HashSet<MapEntity> _conditional = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<MapEntity> _shadowed = new(ReferenceEqualityComparer.Instance);
+
     public List<SpawnPoint> Spawns { get; } = [];
     /// <summary>Destination targetname to spawn number; can be edited and fed back.</summary>
     public SortedDictionary<string, int> Mapping { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -99,9 +101,25 @@ public sealed partial class StrafesNetNaming
         if (plan._conditional.Count > 0)
             plan.Warnings.Add($"{plan._conditional.Count} teleports only catch players in some states (anti-cheat filters). "
                 + "They are left unnamed, so they do nothing; name them Trigger# by hand to make them always teleport.");
-        foreach (var zone in map.Brushes.Select(b => ZoneName(b.Entity)).OfType<string>().GroupBy(z => z).Where(g => g.Count() > 1))
+        // Names are only a fallback: a map with real timer triggers often names other triggers like zones too.
+        static bool IsTimer(MapEntity e) => e.ClassName.StartsWith("trigger_momentum_timer_", StringComparison.OrdinalIgnoreCase);
+        if (map.Entities.Any(IsTimer)) plan._shadowed.UnionWith(map.Entities.Where(e => !IsTimer(e)));
+
+        // A bonus that is the main course with a different player state has its zones on top of the map's.
+        static string Volume(MapBrush brush) => string.Join(';', brush.Sides
+            .Select(s => FormattableString.Invariant($"{s.Plane.Normal.X:0.##} {s.Plane.Normal.Y:0.##} {s.Plane.Normal.Z:0.##} {s.Plane.Distance:0}"))
+            .Order(StringComparer.Ordinal));
+        var mapZones = map.Brushes.Where(b => plan.Zone(b.Entity) is "MapStart" or "MapFinish").Select(Volume).ToHashSet();
+        foreach (var brush in map.Brushes)
+            if (plan.Zone(brush.Entity) is { } name && name.StartsWith("Bonus") && brush.Entity!.ClassName.StartsWith("trigger_multiple") && mapZones.Contains(Volume(brush))
+                && plan._shadowed.Add(brush.Entity!))
+                plan.Warnings.Add($"{name} fills the same space as the map's own zone, so it is left out. "
+                    + "That bonus changes the player, which StrafesNET cannot track.");
+        if (map.Brushes.Any(b => b.Entity?.ClassName.Equals("trigger_push", StringComparison.OrdinalIgnoreCase) == true && Boost(b.Entity) != null))
+            plan.Warnings.Add("Push triggers are approximated by Booster parts, which add the push speed once.");
+        foreach (var zone in map.Brushes.Select(b => plan.Zone(b.Entity)).OfType<string>().GroupBy(z => z).Where(g => g.Count() > 1))
             plan.Warnings.Add($"{zone.Key} is made of {zone.Count()} brushes; StrafesNET expects one part.");
-        if (!map.Entities.Any(e => ZoneName(e) == "MapStart") || !map.Entities.Any(e => ZoneName(e) == "MapFinish"))
+        if (!map.Entities.Any(e => plan.Zone(e) == "MapStart") || !map.Entities.Any(e => plan.Zone(e) == "MapFinish"))
             plan.Warnings.Add("MapStart or MapFinish was not found in the map data; add it by hand.");
         foreach (var spawn in plan.Spawns.Where(s => s.Guessed))
             plan.Warnings.Add($"Spawn{spawn.Number} is a guess (from '{spawn.Source}'). Check it, or set it in the spawns file.");
@@ -111,15 +129,29 @@ public sealed partial class StrafesNetNaming
     public string? TriggerName(MapEntity? entity) =>
         entity != null && _triggers.TryGetValue(entity, out var number) ? $"Trigger{number}" : null;
 
+    public string? Zone(MapEntity? entity) => entity != null && _shadowed.Contains(entity) ? null : ZoneName(entity);
+
     public bool IsConditional(MapEntity? entity) => entity != null && _conditional.Contains(entity);
 
     /// <summary>The speed, in Source units, that a trigger adds to whoever touches it.</summary>
     public static Vec3? Boost(MapEntity? entity)
     {
         if (entity is null || !entity.ClassName.StartsWith("trigger_", StringComparison.OrdinalIgnoreCase)) return null;
+        if (entity.ClassName.Equals("trigger_push", StringComparison.OrdinalIgnoreCase)) return Push(entity);
         var v = Outputs(entity, "basevelocity").FirstOrDefault()?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Select(t => double.TryParse(t, CultureInfo.InvariantCulture, out var d) ? d : 0).ToArray();
         return v is { Length: 3 } ? new Vec3(v[0], v[1], v[2]) : null;
+    }
+
+    // Source carries a pushed player at this speed and leaves them with it on the way out.
+    private static Vec3? Push(MapEntity entity)
+    {
+        var speed = Numbers(entity, "speed");
+        if (speed.Length != 1 || speed[0] == 0 || entity.Get("StartDisabled") == "1") return null;
+        var angles = Numbers(entity, "pushdir");
+        var (pitch, yaw) = angles.Length == 3 ? (angles[0] * Math.PI / 180, angles[1] * Math.PI / 180) : (0, 0);
+        double Part(double value) => Math.Round(value * speed[0], 4) + 0.0;
+        return new Vec3(Part(Math.Cos(pitch) * Math.Cos(yaw)), Part(Math.Cos(pitch) * Math.Sin(yaw)), Part(-Math.Sin(pitch)));
     }
 
     /// <summary>Upward speed CS:S gives a jump, in units per second.</summary>
@@ -140,7 +172,10 @@ public sealed partial class StrafesNetNaming
                 && p[2].StartsWith(key + " ", StringComparison.OrdinalIgnoreCase))
             .Select(p => p[2][(key.Length + 1)..].Trim());
 
-    /// <summary>Timer zone name from Momentum Mod triggers (track 0 is the main run, others are bonuses).</summary>
+    /// <summary>
+    /// Timer zone name from Momentum Mod triggers (track 0 is the main run, others are bonuses),
+    /// or from the names map authors commonly give their start and end triggers.
+    /// </summary>
     public static string? ZoneName(MapEntity? entity)
     {
         var start = entity?.ClassName switch
@@ -149,8 +184,22 @@ public sealed partial class StrafesNetNaming
             "trigger_momentum_timer_stop" => false,
             _ => (bool?)null,
         };
+        if (start is null && entity?.ClassName is "trigger_multiple" or "trigger_once") return NamedZone(entity.Get("targetname"));
         if (start is null || !int.TryParse(entity!.Get("track_number"), out var track) || track < 0) return null;
         return (track == 0 ? "Map" : $"Bonus{track}") + (start.Value ? "Start" : "Finish");
+    }
+
+    private static string? NamedZone(string? targetname)
+    {
+        var name = Filler().Replace(targetname ?? "", "");
+        var match = MainZone().Match(name);
+        if (match.Success) return IsStart(match) ? "MapStart" : "MapFinish";
+        match = BonusZone().Match(name);
+        if (!match.Success) return null;
+        var number = int.TryParse(match.Groups["number"].Value, out var n) && n > 0 ? n : 1;
+        return $"Bonus{number}{(IsStart(match) ? "Start" : "Finish")}";
+
+        static bool IsStart(Match m) => m.Groups["kind"].Value.Equals("start", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>True when Source itself would surf a face of this brush (upward normal below 0.7).</summary>
@@ -185,6 +234,15 @@ public sealed partial class StrafesNetNaming
 
     [GeneratedRegex(@"(?:^|_)(?:s|stage|lvl|level)_?(\d{1,3})(?:_|$)", RegexOptions.IgnoreCase)]
     private static partial Regex Stage();
+
+    [GeneratedRegex("trigger|zone|[_ -]", RegexOptions.IgnoreCase)]
+    private static partial Regex Filler();
+
+    [GeneratedRegex("^(?:map)?(?<kind>start|end|finish)$", RegexOptions.IgnoreCase)]
+    private static partial Regex MainZone();
+
+    [GeneratedRegex(@"^(?:(?<kind>start|end|finish)(?:bonus|b)(?<number>\d*)|(?:bonus|b)(?<number>\d*)(?<kind>start|end|finish))$", RegexOptions.IgnoreCase)]
+    private static partial Regex BonusZone();
 
     [GeneratedRegex(@"bonus|(?:^|_)b_?\d", RegexOptions.IgnoreCase)]
     private static partial Regex Bonus();

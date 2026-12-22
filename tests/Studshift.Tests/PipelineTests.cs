@@ -103,7 +103,7 @@ public class PipelineTests
         Assert.True(code == 0, output);
         foreach (var label in new[] { "1-16", "1-10" })
         {
-            Assert.True(File.Exists(temp.At("out", $"de_dust2.scale-{label}.rbxmx")), output);
+            Assert.True(File.Exists(temp.At("out", $"de_dust2.scale-{label}.rbxm")), output);
             using var report = JsonDocument.Parse(File.ReadAllText(temp.At("out", $"conversion-report.scale-{label}.json")));
             Assert.True(report.RootElement.GetProperty("Sources").GetProperty("VmfEntities").GetInt32() >= 321);
         }

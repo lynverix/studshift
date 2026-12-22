@@ -32,7 +32,7 @@ public class VmfTests
         var vmf = temp.Write("in/empty.vmf", "world { \"classname\" \"worldspawn\" }");
         var (code, output) = Env.Cli("convert", vmf, "--output", temp.At("out"));
         Assert.True(code == 1 && output.Contains("0/0 brushes"), $"exit {code}: {output}");
-        Assert.False(File.Exists(temp.At("out", "empty.rbxmx")));
+        Assert.False(File.Exists(temp.At("out", "empty.rbxm")));
     }
 
     [BspSourceFact]

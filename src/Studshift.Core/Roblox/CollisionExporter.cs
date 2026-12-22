@@ -104,7 +104,7 @@ public static class CollisionExporter
             };
 
             var name = $"Brush_{brush.Id}";
-            var functional = naming?.TriggerName(brush.Entity) ?? (naming != null ? StrafesNetNaming.ZoneName(brush.Entity) : null)
+            var functional = naming?.TriggerName(brush.Entity) ?? naming?.Zone(brush.Entity)
                 ?? (boost != null ? "Booster" : null);
             if (functional is null && naming != null && category is "Collision" or "Nodraw" or "Clips" or "Props" && StrafesNetNaming.IsSurf(brush))
                 functional = "Surf";
