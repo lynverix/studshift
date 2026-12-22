@@ -175,7 +175,7 @@ public static class PartDecomposer
         var z = x.Cross(y).Normalized();
         y = z.Cross(x);
         Vec3[] axes = [x, y, z];
-        if (!axes.All(a => faces.Any(f => f.Normal.Dot(a) > 1 - 1e-9) && faces.Any(f => f.Normal.Dot(a) < -1 + 1e-9)))
+        if (!axes.All(a => faces.Any(f => f.Normal.Normalized().Dot(a) > 1 - 1e-9) && faces.Any(f => f.Normal.Normalized().Dot(a) < -1 + 1e-9)))
             return null;
 
         var vertices = faces.SelectMany(f => f.Vertices).ToList();

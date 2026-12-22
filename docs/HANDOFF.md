@@ -15,10 +15,10 @@ Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance texture
 46 flat meshes and water unverified in Roblox.
 
 ## Current task (user's order, 2026-12-22)
-1. Bonuses 1 and 2 killed the player: fixed in `out/surf_nova11`, awaiting play test. Source renames
+1. Bonuses 1 and 2 killed the player: fixed in `out/surf_nova13`, awaiting play test. Source renames
    the player (`AddOutput classname`) so filtered teleports let them pass; such teleports are now
    left unnamed (`Studshift_Conditional`), and `AddOutput basevelocity` triggers get a part
-   Velocity (StrafesNET booster; unverified in the live game).
+   Velocity and are named `Booster` (user: names are required; unverified in the live game).
 2. Commit: done (user asked). 3. Collision for displacements and solid props without `.phy`.
 4. Particles (surf_nova has no `.pcf`; effects are func_precipitation, env_smokestack, env_fire,
    func_dustmotes entities), then skybox, decals, overlays, water. 5. A second surf map.

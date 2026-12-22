@@ -44,7 +44,8 @@ public class TriggerStateTests
 
         var (root, _) = CollisionExporter.Export(map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(map));
         var parts = root.Children.Single(c => c.Name == "Triggers").Children;
-        Assert.Equal(new Vec3(0, 20, 0), Assert.Single(parts, p => p.Velocity != null).Velocity);
+        var pad = Assert.Single(parts, p => p.Velocity != null);
+        Assert.Equal(("Booster", new Vec3(0, 20, 0)), (pad.Name, pad.Velocity));
         Assert.Single(parts, p => p.Attributes.Any(a => a.Key == "Studshift_Conditional"));
 
         var xml = new MemoryStream();
