@@ -5,7 +5,7 @@ namespace Studshift.Core.Formats;
 /// <summary>A drawn surface in Source units. UVs count texture repeats, with V pointing down.</summary>
 public sealed record BspFace(
     IReadOnlyList<Vec3> Vertices, IReadOnlyList<(double U, double V)> Uvs, Vec3 Normal, string Material,
-    Vec3 Reflectivity, MapEntity? Entity, IReadOnlyList<Vec3>? Normals = null);
+    Vec3 Reflectivity, MapEntity? Entity, IReadOnlyList<Vec3>? Normals = null, bool Solid = true);
 
 public sealed partial class Bsp
 {
@@ -89,6 +89,9 @@ public sealed partial class Bsp
         var start = new Vec3(Float(info, 0), Float(info, 4), Float(info, 8));
         var (firstVertex, power) = (Int(info, 12), Int(info, 20));
         if (power is < 2 or > 4) throw new InvalidDataException($"Displacement {index} has power {power}.");
+        // The high bit marks the field as flags; 4 turns off collision with players.
+        var flags = Int(info, 24);
+        var solid = flags >= 0 || (flags & 4) == 0;
         var corner = Enumerable.Range(0, 4).MinBy(i => (face.Vertices[i] - start).Length);
         var c = Enumerable.Range(0, 4).Select(i => face.Vertices[(i + corner) % 4]).ToArray();
         var t = Enumerable.Range(0, 4).Select(i => face.Uvs[(i + corner) % 4]).ToArray();
@@ -137,6 +140,7 @@ public sealed partial class Bsp
 
         return [.. triangles.Where(x => Area(x).Length > 1e-6).Select(x => face with
         {
+            Solid = solid,
             Vertices = [.. x.Select(i => points[i])],
             Uvs = [.. x.Select(i => uvs[i])],
             Normal = Area(x).Normalized(),

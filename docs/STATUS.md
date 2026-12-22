@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-22. 107 tests pass, 0 skipped (with `STUDSHIFT_SURF_BSP` set), on a machine with
+Updated 2026-12-22. 109 tests pass, 0 skipped (with `STUDSHIFT_SURF_BSP` set), on a machine with
 CS:S, `.tools/bspsrc` and VTFCmd.
 
 ## Open problem

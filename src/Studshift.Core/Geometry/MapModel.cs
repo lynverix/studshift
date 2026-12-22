@@ -16,6 +16,8 @@ public sealed record MapEntity(IReadOnlyList<KeyValuePair<string, string>> Prope
 /// <summary>Input-independent map representation.</summary>
 public sealed class MapModel
 {
+    /// <summary>Solid displacement triangles; only compiled maps supply them.</summary>
+    public List<Polygon> Terrain { get; } = [];
     public required string Name { get; init; }
     public List<MapBrush> Brushes { get; } = [];
     public List<MapEntity> Entities { get; } = [];

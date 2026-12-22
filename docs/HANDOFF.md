@@ -23,6 +23,12 @@ Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance texture
 4. Particles (surf_nova has no `.pcf`; effects are func_precipitation, env_smokestack, env_fire,
    func_dustmotes entities), then skybox, decals, overlays, water. 5. A second surf map.
 
+Item 3 done, not yet play tested: `out/surf_nova15` adds terrain collision (54 of 122
+displacements are solid; the rest are flagged no-collision), 32,214 parts in total. Solid props
+without `.phy` are left without collision, as we believe Source does.
+User's requirement: the exe must handle maps by itself, including varied VMT shaders and special
+files; unsupported content should be reported, not silently dropped.
+
 ## User decisions
 - Scale 1/16 default, configurable (`--scale`); confirmed by play test.
 - Collision = Parts/WedgeParts/CornerWedges only, never Unions. MeshParts visual only:

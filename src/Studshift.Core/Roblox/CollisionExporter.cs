@@ -125,6 +125,23 @@ public static class CollisionExporter
             Count(shapes, kind.ToString());
         }
 
+        if (map.Terrain.Count > 0)
+        {
+            var style = Styles["Collision"];
+            var terrain = map.Terrain.Select(transform.Apply).ToList();
+            foreach (var part in PartDecomposer.Surface(terrain))
+            {
+                // The slab's thickness is along X, so X is the surface normal, up to sign.
+                var surf = naming != null && Math.Abs(part.X.Y) is > 0.05 and <= 0.7;
+                Folder("Terrain").Children.Add(new RobloxInstance(ClassName(part), surf ? "Surf" : "Terrain")
+                {
+                    Part = part, Color = (style.R, style.G, style.B),
+                });
+                partCount++;
+                Count(categories, "Terrain");
+            }
+        }
+
         if (naming != null)
         {
             var style = Styles["Spawns"];

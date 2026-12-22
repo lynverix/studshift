@@ -112,7 +112,7 @@ public sealed partial class Bsp
         }
 
         if (DisplacementCount > 0)
-            map.Warnings.Add($"{DisplacementCount} displacement surfaces are not exported yet.");
+            map.Terrain.AddRange(Faces(out _).Where(f => f.Normals != null && f.Solid).Select(f => new Polygon(f.Normal, f.Vertices)));
         if (Lump(LumpGameLump).Length > 4)
             map.Warnings.Add("Static props (game lump) are not exported yet.");
         return map;

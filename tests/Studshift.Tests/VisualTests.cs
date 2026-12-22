@@ -121,6 +121,7 @@ public class VisualTests
         var faces = Bsp.Parse(FloorBsp([], (0, 0))).Faces(out var displacements);
         Assert.Equal(1, displacements);
         Assert.Equal(32, faces.Count);
+        Assert.Equal(32, Bsp.Parse(FloorBsp([], (0, 0))).ToMapModel("m").Terrain.Count);
         Assert.All(faces, f => Assert.True(f.Normal.Z > 0 && f.Normals!.All(n => n.Z > 0)));
         var points = faces.SelectMany(f => f.Vertices.Zip(f.Uvs)).ToList();
         var peak = points.First(p => p.First.Z > 0);

@@ -131,6 +131,34 @@ public static class PartDecomposer
         return null;
     }
 
+    /// <summary>
+    /// Thin slabs behind an open triangle mesh. Neighbouring halves of a flat rectangle become one block.
+    /// </summary>
+    public static List<RobloxPart> Surface(IReadOnlyList<Polygon> triangles)
+    {
+        var parts = new List<RobloxPart>();
+        for (var i = 0; i < triangles.Count; i++)
+        {
+            var t = triangles[i];
+            if (i + 1 < triangles.Count && triangles[i + 1] is var next && t.Normal.Dot(next.Normal) > 1 - 1e-9)
+            {
+                var shared = t.Vertices.Where(v => next.Vertices.Any(o => (o - v).Length < LengthTolerance)).ToList();
+                if (shared.Count == 2)
+                {
+                    Vec3 Other(Polygon p) => p.Vertices.First(v => shared.All(s => (s - v).Length >= LengthTolerance));
+                    if (Rectangle(new Polygon(t.Normal, [Other(t), shared[0], Other(next), shared[1]]), ShellThickness) is { } block)
+                    {
+                        parts.Add(block);
+                        i++;
+                        continue;
+                    }
+                }
+            }
+            AddSlab(parts, t.Vertices[0], t.Vertices[1], t.Vertices[2], t.Normal, ShellThickness);
+        }
+        return parts;
+    }
+
     // Pyramid over the rectangle (corner, corner+side, corner+along), apex at corner+up.
     private static void AddCornerWedge(List<RobloxPart> parts, Vec3 corner, Vec3 side, Vec3 up, Vec3 along)
     {
