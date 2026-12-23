@@ -15,6 +15,8 @@ using Studshift.Core.Roblox;
 /// </summary>
 public sealed partial class App(Func<string[], Task<int>> run, string? home = null)
 {
+    // Change the number to make every map build again. It is the last file a build writes.
+    private const string MaterialsFile = "materials-v9.json";
     private readonly string _home = Path.GetFullPath(home ?? Environment.GetEnvironmentVariable("STUDSHIFT_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Studshift Maps"));
     private readonly string _token = System.Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -31,7 +33,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "Plugins");
     private string PluginFile => Path.Combine(PluginFolder, $"Studshift_{_map}.rbxmx");
     private bool Built => _map != null && File.Exists(Folder("visuals", "visuals.json")) && File.Exists(Folder("collision", _map + ".rbxm"))
-        && File.Exists(Folder("visuals", "materials-v9.json"))
+        && File.Exists(Folder("visuals", MaterialsFile))
         && File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")) >= File.GetLastWriteTimeUtc(BspFile);
 
     public async Task<int> Serve(string? map, CancellationToken cancel, bool browser = true, Action<string>? started = null)
@@ -275,7 +277,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             pictures,
             sky = report.Sky,
             lighting = Read<RobloxLighting>("collision", "lighting.json"),
-            materials = Read<List<MaterialNote>>("visuals", "materials-v7.json") ?? [],
+            materials = Read<List<MaterialNote>>("visuals", MaterialsFile) ?? [],
             models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, seeThrough = m.Glass || m.AlphaMode != "OPAQUE", flagged = Flagged(m.Material) || Flagged(m.Model ?? "") })
                 .OrderByDescending(m => m.flagged).ThenByDescending(m => m.prop).ToList(),
             parts = (Read<List<SpecialPart>>("collision", "parts.json") ?? []).Select(p => new
@@ -329,7 +331,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         OutputDirectory.Open(VisualFolder, overwrite: true).Write("coverage.txt", Encoding.UTF8.GetBytes(string.Join('\n', lines.Distinct())));
         using var assets = AssetFileSystem.ForCounterStrikeSource(GameLocator.Resolve(null), [], Bsp.Parse(File.ReadAllBytes(BspFile)).Pakfile);
         var special = visual.Meshes.Select(m => m.Material).Distinct().Order().Select(m => Describe(assets, m)).Where(m => m.Notes.Count > 0);
-        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials-v7.json",
+        OutputDirectory.Open(VisualFolder, overwrite: true).Write(MaterialsFile,
             JsonSerializer.SerializeToUtf8Bytes(special, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         return 0;
     }
