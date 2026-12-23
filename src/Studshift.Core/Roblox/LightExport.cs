@@ -12,7 +12,7 @@ public sealed record RobloxLight((byte R, byte G, byte B) Color, double Brightne
 /// </summary>
 public static class LightExport
 {
-    private const double MaxRange = 60; // Roblox's limit for PointLight and SpotLight
+    private const double MaxRange = 120; // Roblox's limit for PointLight and SpotLight
     private const double Cutoff = 25; // the Source intensity, out of 255, treated as the edge of a light
     private const double MergeStuds = 8;
 
@@ -70,7 +70,7 @@ public static class LightExport
             while (units < 8192 && Intensity(units) > Cutoff) units *= 1.1;
         }
         var range = Math.Min(MaxRange, units * transform.Scale);
-        var middle = fifty > 0 ? brightness / 2 : Intensity(range / transform.Scale / 2);
+        var middle = fifty > 0 ? brightness / 2 : Intensity(Math.Min(range, 60) / transform.Scale / 2);
 
         Vec3? direction = null;
         double? angle = null;

@@ -26,7 +26,7 @@ public class LightExportTests
         var light = Assert.Single(folder.Children[0].Children);
         Assert.Equal("PointLight", light.ClassName);
         Assert.Equal(((byte)255, (byte)128, (byte)0), light.Light!.Color);
-        Assert.InRange(light.Light.Range, 20, 60);
+        Assert.InRange(light.Light.Range, 20, 120);
         Assert.False(folder.Children[0].CanCollide);
     }
 

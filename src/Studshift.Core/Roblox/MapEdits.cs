@@ -44,7 +44,7 @@ public static class MapEdits
                         node.Children[lamp] = Copy(child, child.Name, child.Part, child.Velocity, child.CanCollide, light with
                         {
                             Brightness = (edit?.Brightness ?? light.Brightness) * edits.LightBrightness,
-                            Range = Math.Min(60, (edit?.Range ?? light.Range) * edits.LightRange),
+                            Range = Math.Min(120, (edit?.Range ?? light.Range) * edits.LightRange),
                             Color = Rgb(edit?.Color) ?? light.Color,
                         });
                     }
