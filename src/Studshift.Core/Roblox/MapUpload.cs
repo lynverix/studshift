@@ -187,7 +187,10 @@ public static class MapUpload
             sky.Insert(0, "\t\tlocal holder = map:FindFirstChild(\"LightingScript\") or game:GetService(\"Lighting\")\n"
                 + "\t\tlocal old = holder:FindFirstChild(\"StudshiftSky\")\n\t\tif old then old:Destroy() end\n"
                 + "\t\tlocal sky = Instance.new(\"Sky\")\n\t\tsky.Name = \"StudshiftSky\"\n\t\tsky.CelestialBodiesShown = false\n");
-            sky.Append("\t\tsky.Parent = holder\n");
+            sky.Append("\t\tsky.Parent = holder\n")
+                .Append("\t\tlocal lighting = game:GetService(\"Lighting\")\n\t\tif holder ~= lighting then\n")
+                .Append("\t\t\tlocal shown = lighting:FindFirstChild(\"StudshiftSky\")\n\t\t\tif shown then shown:Destroy() end\n")
+                .Append("\t\t\tsky:Clone().Parent = lighting\n\t\tend\n");
         }
 
         return $$"""

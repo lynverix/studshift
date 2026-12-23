@@ -455,7 +455,7 @@ async Task<int> Convert(Arguments cli, string input)
             if (extension == ".rbxm")
             {
                 using var place = new MemoryStream();
-                RobloxBinaryWriter.WritePlace(place, root);
+                RobloxBinaryWriter.WritePlace(place, root, sunAndSky);
                 target.Write(target.FreeName($"{root.Name}{Suffix(label)}.rbxl"), place.ToArray());
                 RobloxBinaryWriter.Write(bytes, root);
             }

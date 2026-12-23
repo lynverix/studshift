@@ -40,17 +40,17 @@ public static class RobloxBinaryWriter
         new("Face", Type.Enum, i => i.Light?.Angle is null ? null : 5u),
     ];
 
-    public static void Write(Stream stream, RobloxInstance root) => Write(stream, [root], services: false);
+    public static void Write(Stream stream, RobloxInstance root) => Write(stream, [root], services: false, lighting: null);
 
-    /// <summary>Writes a place file (.rbxl) with the model in Workspace.</summary>
-    public static void WritePlace(Stream stream, RobloxInstance model)
+    /// <summary>Writes a place file (.rbxl): the model in Workspace, and Lighting already set up to match the map.</summary>
+    public static void WritePlace(Stream stream, RobloxInstance model, RobloxLighting? lighting = null)
     {
         var workspace = new RobloxInstance("Workspace", "Workspace");
         workspace.Children.Add(model);
-        Write(stream, [workspace], services: true);
+        Write(stream, lighting is null ? [workspace] : [workspace, new RobloxInstance("Lighting", "Lighting")], services: true, lighting);
     }
 
-    private static void Write(Stream stream, RobloxInstance[] roots, bool services)
+    private static void Write(Stream stream, RobloxInstance[] roots, bool services, RobloxLighting? lighting)
     {
         // Referents are positions in this list; parents come before their children.
         var instances = new List<RobloxInstance>();
@@ -105,6 +105,17 @@ public static class RobloxBinaryWriter
             }
         }
 
+        var lightingClass = classes.FindIndex(c => c.Key == "Lighting");
+        if (lighting != null && lightingClass >= 0)
+            foreach (var (name, type, value) in Settings(lighting))
+                Chunk(file, "PROP", data =>
+                {
+                    data.Write(lightingClass);
+                    String(data, Utf8(name));
+                    data.Write((byte)type);
+                    Values(data, type, [value]);
+                });
+
         Chunk(file, "PRNT", data =>
         {
             data.Write((byte)0);
@@ -114,6 +125,25 @@ public static class RobloxBinaryWriter
         });
         Chunk(file, "END\0", data => data.Write("</roblox>"u8));
         file.Flush();
+    }
+
+    // The same values LightingScript sets when the map runs, so the place looks right while editing too.
+    private static IEnumerable<(string, Type, object)> Settings(RobloxLighting l)
+    {
+        static Vec3 Rgb((int R, int G, int B) c) => new(c.R / 255.0, c.G / 255.0, c.B / 255.0);
+        // ClockTime is not saved in files; TimeOfDay is.
+        var time = TimeSpan.FromSeconds(Math.Round(l.ClockTime * 3600) % 86400).ToString(@"hh\:mm\:ss");
+        return
+        [
+            ("Ambient", Type.Color3, Rgb(l.Ambient)), ("OutdoorAmbient", Type.Color3, Rgb(l.Ambient)),
+            ("Brightness", Type.Float, (float)l.Brightness), ("ColorShift_Top", Type.Color3, Rgb(l.SunColor)),
+            ("ColorShift_Bottom", Type.Color3, default(Vec3)), ("EnvironmentDiffuseScale", Type.Float, 1f),
+            ("EnvironmentSpecularScale", Type.Float, 1f), ("ExposureCompensation", Type.Float, 0f), ("GlobalShadows", Type.Bool, true),
+            ("TimeOfDay", Type.String, Utf8(time)), ("GeographicLatitude", Type.Float, (float)l.GeographicLatitude),
+            ("FogColor", Type.Color3, Rgb(l.FogColor)), ("FogStart", Type.Float, (float)l.FogStart), ("FogEnd", Type.Float, (float)l.FogEnd),
+            // ShadowMap: hundreds of lamps cost much less than with Future.
+            ("Technology", Type.Enum, 3u),
+        ];
     }
 
     private static void Chunk(BinaryWriter file, string name, Action<BinaryWriter> content)

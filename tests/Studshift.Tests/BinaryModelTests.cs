@@ -81,4 +81,16 @@ public class BinaryModelTests
         Assert.Contains("workspace:FindFirstChild(\"surf_x\")", System.Net.WebUtility.HtmlDecode(text));
         Assert.Contains("IsRunning", text);
     }
+
+    [Fact]
+    public void APlaceCanCarryTheMapsLighting()
+    {
+        var lighting = new RobloxLighting((255, 200, 100), (70, 70, 70), 2, 7.5, 40, (1, 2, 3), 0, 1000);
+        using var stream = new MemoryStream();
+        RobloxBinaryWriter.WritePlace(stream, new RobloxInstance("Model", "m"), lighting);
+        var bytes = stream.ToArray();
+
+        Assert.True(bytes.AsSpan().IndexOf("TimeOfDay"u8) > 0);
+        Assert.True(bytes.AsSpan().IndexOf("07:30:00"u8) > 0);
+    }
 }
