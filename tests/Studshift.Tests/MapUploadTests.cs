@@ -94,6 +94,8 @@ public class MapUploadTests
         Assert.Contains("part.Size = size", script);
         // Parts that look alike share one SurfaceAppearance, so Studio builds one texture pack for them.
         Assert.Contains("surfaces[key]:Clone().Parent = part", script);
+        // The mesh IDs end up in the Studio log, for --open-use --mesh-ids.
+        Assert.Contains("STUDSHIFT_MESHES", script);
         Assert.Contains("part.CFrame = origin * CFrame.new(x, y, z) * turn", script);
         Assert.Contains("copy.CFrame = origin * CFrame.new(table.unpack(c)) * turn", script);
 

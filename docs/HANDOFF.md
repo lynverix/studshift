@@ -14,6 +14,13 @@ asset-permissions write). Studio log lines are cut near 1,000 characters.
 Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance textures may be absent;
 46 flat meshes and water unverified in Roblox.
 
+## surf_techslop (2026-12-22, not yet tested)
+Outputs `out/techslop2`, `techslop_visuals2`, `techslop_upload` (uploaded). Added: stage 1 start and
+"<author>_startzone" courses, name-filtered teleports left unnamed, `NameFilter` for rude names.
+Content review before upload: `replacements/puffin/nodouble.alpha.png` removes a slur; the
+`madison/` photos of a real person are skipped (`--skip madison`). Review every new map's textures
+by eye before uploading. `finish.lua` prints mesh IDs for `--open-use --mesh-ids`.
+
 ## Lights, sky, overlays, decals (2026-12-22, not yet seen in Studio)
 `convert` adds `Lights` (merged within 8 studs, no shadows; brightness/range approximate).
 `visuals` exports the sky (side mapping verified by seam matching), flat overlay quads (22 of 27

@@ -16,7 +16,7 @@ public static class RobloxBinaryWriter
 
     private static readonly Property[] Properties =
     [
-        new("Name", Type.String, i => Utf8(i.Name)),
+        new("Name", Type.String, i => Utf8(NameFilter.Clean(i.Name))),
         new("AttributesSerialize", Type.String,
             i => i.Attributes.Count > 0 ? RobloxModelWriter.SerializeAttributes(i.Attributes) : null, Array.Empty<byte>()),
         new("RunContext", Type.Enum, i => i.Source is null ? null : 0u),

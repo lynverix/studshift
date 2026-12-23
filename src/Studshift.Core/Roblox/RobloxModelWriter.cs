@@ -41,7 +41,7 @@ public static class RobloxModelWriter
         xml.WriteAttributeString("class", instance.ClassName);
         xml.WriteAttributeString("referent", $"RBX{referent++}");
         xml.WriteStartElement("Properties");
-        Property(xml, "string", "Name", Sanitize(instance.Name));
+        Property(xml, "string", "Name", NameFilter.Clean(Sanitize(instance.Name)));
         if (instance.Attributes.Count > 0)
             Property(xml, "BinaryString", "AttributesSerialize", Convert.ToBase64String(SerializeAttributes(instance.Attributes)));
 
@@ -137,13 +137,13 @@ public static class RobloxModelWriter
         writer.Write(attributes.Count);
         foreach (var (key, value) in attributes)
         {
-            var clean = new string([.. key.Select(c => char.IsAsciiLetterOrDigit(c) || c == '_' ? c : '_')]);
+            var clean = new string([.. NameFilter.Clean(key).Select(c => char.IsAsciiLetterOrDigit(c) || c == '_' ? c : '_')]);
             if (clean.Length > 90) clean = clean[..90];
             var name = clean;
             for (var n = 2; !used.Add(name); n++) name = $"{clean}_{n}";
             WriteString(writer, name);
             writer.Write((byte)0x02);
-            WriteString(writer, value);
+            WriteString(writer, NameFilter.Clean(value));
         }
         return stream.ToArray();
     }

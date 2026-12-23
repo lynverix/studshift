@@ -38,7 +38,7 @@ public static class MapUpload
                      .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
         {
             if (skip?.Any(s => file.Contains(s, StringComparison.OrdinalIgnoreCase)) == true) continue;
-            var name = Path.GetFileNameWithoutExtension(file);
+            var name = NameFilter.Clean(Path.GetFileNameWithoutExtension(file));
             textures[file] = new UploadItem("Image", file, name + ".png", "image/png", File.ReadAllBytes(Path.Combine(visuals, file)));
         }
 
@@ -263,6 +263,19 @@ public static class MapUpload
             	end
             end
             print("Studshift: placed", #folder:GetChildren(), "mesh parts, meshes missing", missing, "resized", resized)
+
+            -- Listed for "upload --open-use --mesh-ids"; Studio cuts long log lines, so a few at a time.
+            local listed, seen = {}, {}
+            for _, part in folder:GetDescendants() do
+            	local id = part:IsA("MeshPart") and part.MeshId:match("%d+")
+            	if id and not seen[id] then
+            		seen[id] = true
+            		table.insert(listed, id)
+            	end
+            end
+            for n = 1, #listed, 40 do
+            	print("STUDSHIFT_MESHES " .. table.concat(listed, ",", n, math.min(n + 39, #listed)))
+            end
 
             """;
     }

@@ -19,6 +19,8 @@ public sealed partial class StrafesNetNaming
 
     private readonly HashSet<MapEntity> _shadowed = new(ReferenceEqualityComparer.Instance);
 
+    private readonly Dictionary<MapEntity, string> _courses = new(ReferenceEqualityComparer.Instance);
+
     public List<SpawnPoint> Spawns { get; } = [];
     /// <summary>Destination targetname to spawn number; can be edited and fed back.</summary>
     public SortedDictionary<string, int> Mapping { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -79,13 +81,26 @@ public sealed partial class StrafesNetNaming
 
         // Some maps rename the player in one trigger so that a later, filtered teleport lets them pass.
         // StrafesNET has no such state, so a teleport that does not always fire must not fire at all.
-        var classes = map.Entities.SelectMany(e => Outputs(e, "classname")).Append("player").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        List<string> Values(string key, string initial) =>
+            [.. map.Entities.SelectMany(e => Outputs(e, key)).Append(initial).Distinct(StringComparer.OrdinalIgnoreCase)];
+        List<string> classes = Values("classname", "player"), names = Values("targetname", "");
+        bool AlwaysFires(MapEntity filter)
+        {
+            var (possible, key) = filter.ClassName.ToLowerInvariant() switch
+            {
+                "filter_activator_class" => (classes, "filterclass"),
+                "filter_activator_name" => (names, "filtername"),
+                _ => (null, ""),
+            };
+            return possible is null
+                || possible.All(c => c.Equals(filter.Get(key), StringComparison.OrdinalIgnoreCase) != (filter.Get("Negated") == "1"));
+        }
         foreach (var teleport in teleports)
         {
             if (teleport.Get("filtername") is { Length: > 0 } filterName
                 && map.Entities.FirstOrDefault(e => filterName.Equals(e.Get("targetname"), StringComparison.OrdinalIgnoreCase)
-                    && e.ClassName.Equals("filter_activator_class", StringComparison.OrdinalIgnoreCase)) is { } filter
-                && !classes.All(c => c.Equals(filter.Get("filterclass"), StringComparison.OrdinalIgnoreCase) != (filter.Get("Negated") == "1")))
+                    && e.ClassName.StartsWith("filter_", StringComparison.OrdinalIgnoreCase)) is { } filter
+                && !AlwaysFires(filter))
             {
                 plan._conditional.Add(teleport);
                 continue;
@@ -104,6 +119,8 @@ public sealed partial class StrafesNetNaming
         // Names are only a fallback: a map with real timer triggers often names other triggers like zones too.
         static bool IsTimer(MapEntity e) => e.ClassName.StartsWith("trigger_momentum_timer_", StringComparison.OrdinalIgnoreCase);
         if (map.Entities.Any(IsTimer)) plan._shadowed.UnionWith(map.Entities.Where(e => !IsTimer(e)));
+
+        if (!map.Entities.Any(IsTimer)) plan.NameCourses(map);
 
         // A bonus that is the main course with a different player state has its zones on top of the map's.
         static string Volume(MapBrush brush) => string.Join(';', brush.Sides
@@ -129,7 +146,42 @@ public sealed partial class StrafesNetNaming
     public string? TriggerName(MapEntity? entity) =>
         entity != null && _triggers.TryGetValue(entity, out var number) ? $"Trigger{number}" : null;
 
-    public string? Zone(MapEntity? entity) => entity != null && _shadowed.Contains(entity) ? null : ZoneName(entity);
+    public string? Zone(MapEntity? entity) =>
+        entity is null || _shadowed.Contains(entity) ? null : _courses.GetValueOrDefault(entity) ?? ZoneName(entity);
+
+    // Staged maps start at stage 1, and name further courses "<author>_startzone" and "<author>_endzone".
+    private void NameCourses(MapModel map)
+    {
+        var zones = map.Entities.Where(e => e.ClassName.StartsWith("trigger_multiple", StringComparison.OrdinalIgnoreCase))
+            .Select(e => (Entity: e, Match: Course().Match(e.Get("targetname") ?? "")))
+            .Where(z => z.Match.Success)
+            .Select(z => (z.Entity, Course: Filler().Replace(z.Match.Groups["course"].Value, "").ToLowerInvariant(),
+                Start: z.Match.Groups["kind"].Value.Equals("start", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (!map.Entities.Any(e => ZoneName(e) == "MapStart"))
+            foreach (var zone in zones.Where(z => z.Start && z.Course is "s1" or "stage1"))
+                _courses[zone.Entity] = "MapStart";
+
+        var courses = zones.Where(z => z.Course != "map" && !StageCourse().IsMatch(z.Course)).GroupBy(z => z.Course)
+            .Where(g => g.Any(z => z.Start) && g.Any(z => !z.Start)).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
+        var numbers = new Dictionary<string, int>();
+        var used = map.Entities.Select(e => ZoneName(e)).Where(n => n?.StartsWith("Bonus") == true)
+            .Select(n => int.Parse(new string([.. n!.Where(char.IsAsciiDigit)]))).ToHashSet();
+        foreach (var course in courses)
+            if (CourseNumber().Match(course.Key) is { Success: true } m && int.TryParse(m.Groups[1].Value, out var n) && used.Add(n))
+                numbers[course.Key] = n;
+        var next = 1;
+        foreach (var course in courses)
+        {
+            if (!numbers.TryGetValue(course.Key, out var number))
+            {
+                while (used.Contains(next)) next++;
+                used.Add(number = next);
+            }
+            foreach (var zone in course)
+                _courses[zone.Entity] = $"Bonus{number}{(zone.Start ? "Start" : "Finish")}";
+        }
+    }
 
     public bool IsConditional(MapEntity? entity) => entity != null && _conditional.Contains(entity);
 
@@ -234,6 +286,15 @@ public sealed partial class StrafesNetNaming
 
     [GeneratedRegex(@"(?:^|_)(?:s|stage|lvl|level)_?(\d{1,3})(?:_|$)", RegexOptions.IgnoreCase)]
     private static partial Regex Stage();
+
+    [GeneratedRegex("^(?<course>.+?)_?(?<kind>start|end)_?zone$", RegexOptions.IgnoreCase)]
+    private static partial Regex Course();
+
+    [GeneratedRegex(@"^(?:s|stage)\d+$")]
+    private static partial Regex StageCourse();
+
+    [GeneratedRegex(@"b(?:onus)?(\d+)$")]
+    private static partial Regex CourseNumber();
 
     [GeneratedRegex("trigger|zone|[_ -]", RegexOptions.IgnoreCase)]
     private static partial Regex Filler();

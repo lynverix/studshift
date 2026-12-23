@@ -357,7 +357,7 @@ public static class VisualExport
             var indices = Accessor(start, chunk.Indices.Count, 5125, "SCALAR", 34963);
 
             // Plain characters only: the name travels through Roblox's importer into a Lua script.
-            var leaf = new string([.. chunk.Material[(chunk.Material.LastIndexOf('/') + 1)..].ToLowerInvariant()
+            var leaf = new string([.. NameFilter.Clean(chunk.Material[(chunk.Material.LastIndexOf('/') + 1)..]).ToLowerInvariant()
                 .Take(30).Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' ? c : '_')]);
             var meshName = $"{leaf}_{meshes.Count}";
             meshes.Add(new
