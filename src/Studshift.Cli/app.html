@@ -19,12 +19,12 @@
   svg { width:14px; height:14px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   h1 { font-size:13px; font-weight:600; margin:0 auto 0 0; }
   h2 { font-size:12px; font-weight:600; margin:0 0 10px; }
-  header { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--line); }
+  header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; min-height:48px; padding:0 16px; border-bottom:1px solid var(--line); }
   .pill { max-width:220px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; display:block; line-height:26px; }
   main { flex:1; min-height:0; display:flex; flex-direction:column; }
   #work { flex:1; min-height:0; display:flex; flex-direction:column; }
   #empty { margin:auto; color:var(--muted); padding:16px; }
-  nav { display:flex; flex-wrap:wrap; gap:2px; padding:4px 8px; border-bottom:1px solid var(--line); }
+  nav { display:flex; flex-wrap:wrap; gap:4px; align-items:center; min-height:40px; padding:0 16px; border-bottom:1px solid var(--line); }
   nav button { background:none; border-color:transparent; color:var(--muted); }
   nav button[aria-selected=true] { background:var(--input); border-color:var(--line); color:var(--text); }
   #stage { flex:1; min-height:0; display:grid; grid-template-columns:240px minmax(0,1fr) 280px; }
@@ -65,12 +65,13 @@
   figure input:not([type=checkbox]) { width:100%; margin:6px 0; }
   pre { font:12px/1.5 Consolas,monospace; white-space:pre-wrap; overflow:auto; overflow-wrap:anywhere; max-height:220px; margin:4px 0; }
   .muted { color:var(--muted); }
-  footer { border-top:1px solid var(--line); padding:4px 12px; }
-  footer summary { display:inline-block; max-width:100%; padding:1px 10px; border:1px solid var(--line); border-radius:999px; background:var(--input); list-style:none; }
+  footer { display:flex; align-items:center; min-height:36px; padding:0 16px; border-top:1px solid var(--line); }
+  footer details { width:100%; }
+  footer summary { display:inline-block; max-width:100%; padding:1px 10px; border:1px solid var(--line); border-radius:999px; background:var(--input); list-style:none; text-transform:lowercase; }
   footer.down summary { border-color:var(--flag); color:var(--flag); }
   [hidden] { display:none !important; }
   @media (max-width:1100px) { #pictures { grid-template-columns:repeat(5,minmax(0,1fr)); } }
-  @media (max-width:750px) { #pictures { grid-template-columns:repeat(2,minmax(0,1fr)); } #stage { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:minmax(0,3fr) minmax(0,2fr); } .viewport { grid-column:1/-1; grid-row:1; } aside { border-top:1px solid var(--line); } }
+  @media (max-width:750px) { header { padding:8px 16px; } #pictures { grid-template-columns:repeat(2,minmax(0,1fr)); } #stage { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:minmax(0,3fr) minmax(0,2fr); } .viewport { grid-column:1/-1; grid-row:1; } aside { border-top:1px solid var(--line); } }
 </style>
 
 <header id="top">
@@ -85,7 +86,7 @@
   <button class="main" id="save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 3v6h8M7 21v-8h10v8"/></svg>Save and rebuild</button>
 </header>
 <main>
-  <p id="empty">Open a .bsp, or drop one anywhere on this page. It builds by itself and then shows a preview.</p>
+  <p id="empty">open a .bsp or drop it here. it builds on its own</p>
   <div id="work" hidden>
     <nav>
       <button data-tab="map">Map and parts</button><button data-tab="models">Models</button><button data-tab="textures">Textures and VMTs</button>
@@ -99,9 +100,9 @@
           <h2>All lights</h2>
           <p>Brightness <output id="brightnessOut"></output><input type="range" id="brightness" min="0" max="3" step="0.1" aria-label="Brightness of all lights"></p>
           <p>Reach <output id="rangeOut"></output><input type="range" id="range" min="0.2" max="3" step="0.1" aria-label="Reach of all lights"></p>
-          <p><label><input type="checkbox" id="sun">Add the sun (for open areas)</label></p>
+          <p><label><input type="checkbox" id="sun">add sun (open areas only)</label></p>
           <button class="item whole">Show whole map</button>
-          <p class="muted">The preview estimates Roblox lighting from this map's ambient light, sun, sky colour and lamps. It has no shadows, so check the final look in Studio.</p>
+          <p class="muted">rough preview only (no shadows), check studio for final lighting</p>
         </section>
       </aside>
       <div class="viewport">
@@ -115,21 +116,21 @@
       </aside>
     </div>
     <section class="page" data-for="textures">
-      <p class="muted">Red outlines have names worth checking and start unticked. Names cannot show what a picture contains, so click through the rest for QR codes, links, slurs, nudity and real people. Type under a picture to rename it on Roblox.</p>
-      <p><label><input type="checkbox" id="checked"> I looked at every ticked picture</label></p>
+      <p class="muted">red = sketchy name, unticked for you. names can't tell you what's in a picture, so check the rest for qr codes, links, slurs, nudity and real people. type under one to rename it</p>
+      <p><label><input type="checkbox" id="checked"> i checked every ticked picture</label></p>
       <details id="materials"></details>
       <div id="pictures"></div>
     </section>
     <section class="page" data-for="export">
-      <p id="review" class="muted">To upload, first tick "I looked at every ticked picture" under Textures and VMTs.</p>
+      <p id="review" class="muted">tick "i checked every ticked picture" in textures and vmts first</p>
       <p><button class="main" id="upload">Upload</button> <button id="script" disabled>Copy Studio script</button> <button id="openuse">Make Open Use</button></p>
-      <p class="muted">Upload, then insert the .rbxm from the collision folder and run the Studio script in the command bar. Make Open Use is permanent.</p>
-      <p id="noKey" hidden>Uploading needs STUDSHIFT_ROBLOX_API_KEY set in your environment.</p>
+      <p class="muted">upload, drop the .rbxm (collision folder) into studio, run the script in the command bar. open use can't be undone</p>
+      <p id="noKey" hidden>set STUDSHIFT_ROBLOX_API_KEY to upload</p>
       <h2>What did not carry over</h2><pre id="coverage"></pre>
     </section>
   </div>
 </main>
-<footer><details><summary id="latest" aria-live="polite">Ready.</summary><pre id="log"></pre></details></footer>
+<footer><details><summary id="latest" aria-live="polite">ready</summary><pre id="log"></pre></details></footer>
 
 <script>
 const token = new URLSearchParams(location.search).get('t');
@@ -144,7 +145,7 @@ async function call(path, body, post = true) {
   return reply.json();
 }
 const say = t => $('latest').textContent = t;
-const act = (path, body) => call(path, body).then(render).catch(e => say('Error: ' + e.message));
+const act = (path, body) => call(path, body).then(render).catch(e => say('error: ' + e.message));
 const file = p => `/file?p=${encodeURIComponent(p)}&t=${token}&v=${state.version}`;
 const scaleValue = () => encodeURIComponent($('scale').value);
 
@@ -162,7 +163,7 @@ async function render(s) {
   $('review').hidden = $('checked').checked;
   $('upload').disabled = s.busy || !s.hasKey || !$('checked').checked;
   $('coverage').textContent = s.coverage.join('\n');
-  say((s.busy ? 'Working: ' : '') + (s.log.trim().split('\n').at(-1) || 'Ready.'));
+  say((s.busy ? 'working: ' : '') + (s.log.trim().split('\n').at(-1) || 'ready'));
   if ($('log').textContent !== s.log) $('log').textContent = s.log;
   $('work').hidden = !s.built;
   $('empty').hidden = s.built;
@@ -183,8 +184,8 @@ function fill() {
   $('brightness').value = data.edits.lightBrightness; $('range').value = data.edits.lightRange;
   sliders();
   fillParts(); fillModels(); fillMaterials(); fillLights();
-  $('fields').replaceChildren(el('h2', { textContent: 'Part' }), el('p', { className: 'muted', textContent: 'Pick a part in the list to edit it.' }));
-  $('modelFields').replaceChildren(el('h2', { textContent: 'Model' }), el('p', { className: 'muted', textContent: 'Pick a model in the list to see and rename it.' }));
+  $('fields').replaceChildren(el('h2', { textContent: 'Part' }), el('p', { className: 'muted', textContent: 'click a part in the list to edit' }));
+  $('modelFields').replaceChildren(el('h2', { textContent: 'Model' }), el('p', { className: 'muted', textContent: 'click a model to view or rename' }));
   $('pictures').replaceChildren(...data.pictures.map(picture));
   load3d();
 }
@@ -235,7 +236,7 @@ function fillModels() {
 function fillMaterials() {
   $('materials').replaceChildren(el('summary', { textContent: `Materials that need attention (${data.materials.length})` }),
     ...data.materials.map(m => el('details', {}, el('summary', { textContent: m.name + '.vmt: ' + m.notes.join(' ') }),
-      el('pre', { textContent: m.text || 'No file.' }))));
+      el('pre', { textContent: m.text || 'no file' }))));
 }
 
 let stale = true, skyColours = {};
@@ -283,7 +284,7 @@ function fillLights() {
     };
     image.src = file(path);
   }
-  $('lampFields').replaceChildren(el('p', { className: 'muted', textContent: lamps.length ? 'No light selected. Click a dot on the preview.' : 'This map has no lights.' }));
+  $('lampFields').replaceChildren(el('p', { className: 'muted', textContent: lamps.length ? 'click a light dot to edit' : 'no lights in this map' }));
 }
 
 // The light as it will be built, with this light's edit and the two sliders for all of them.
@@ -325,7 +326,7 @@ function pickPart(part, button) {
   const collide = el('input', { type: 'checkbox', checked: edit.canCollide ?? part.canCollide, onchange: e => edit.canCollide = e.target.checked });
   box.replaceChildren(el('h2', { textContent: 'Part' }), el('label', {}, 'Name', text), vector('Velocity', 'velocity', part.velocity || [0, 0, 0]), vector('Size', 'size', part.size),
     vector('Position', 'position', part.position), el('label', {}, 'Collides', collide),
-    el('p', { className: 'muted', textContent: 'Studs per second, Y is up. Converter default velocity: ' + (part.velocity ? part.velocity.map(v => v.toFixed(1)).join(', ') : 'none') }),
+    el('p', { className: 'muted', textContent: 'studs/sec, y is up. default: ' + (part.velocity ? part.velocity.map(v => v.toFixed(1)).join(', ') : 'none') }),
     el('button', { textContent: 'Reset to default', onclick: () => { delete data.edits.parts[part.key]; button.textContent = part.name; pickPart(part, button); } }));
   highlight(part.corners);
   $('viewing').textContent = 'Flashing: ' + button.textContent;
@@ -586,7 +587,7 @@ async function add(f) {
     const s = await call('/map?name=' + encodeURIComponent(f.name), f);
     await render(s);
     if (!s.built) await act('/build?scale=' + scaleValue());
-  } catch (e) { say('Error: ' + e.message); }
+  } catch (e) { say('error: ' + e.message); }
 }
 $('open').onclick = () => $('file').click();
 $('file').onchange = e => { add(e.target.files[0]); e.target.value = ''; };
@@ -596,15 +597,15 @@ $('maps').onchange = e => e.target.value && act('/select?name=' + encodeURICompo
 $('build').onclick = () => act('/build?scale=' + scaleValue());
 $('folder').onclick = () => act('/folder');
 const save = () => call('/save', JSON.stringify({ edits: data.edits, names: data.names }));
-$('save').onclick = async () => { try { await save(); await act('/build?scale=' + scaleValue()); } catch (e) { say('Error: ' + e.message); } };
+$('save').onclick = async () => { try { await save(); await act('/build?scale=' + scaleValue()); } catch (e) { say('error: ' + e.message); } };
 $('checked').onchange = () => render(state);
-$('upload').onclick = async () => { try { await save(); await act('/upload', JSON.stringify([...skip])); } catch (e) { say('Error: ' + e.message); } };
-$('openuse').onclick = () => confirm('Let every game use these pictures and meshes? This cannot be undone.') && act('/openuse');
+$('upload').onclick = async () => { try { await save(); await act('/upload', JSON.stringify([...skip])); } catch (e) { say('error: ' + e.message); } };
+$('openuse').onclick = () => confirm("let any game use these pictures and meshes? can't be undone") && act('/openuse');
 $('script').onclick = async () => {
   const reply = await fetch('/script', { headers: { 'X-Token': token } });
-  if (!reply.ok) return say('Error: the script is not ready.');
+  if (!reply.ok) return say('error: no script yet');
   await navigator.clipboard.writeText(await reply.text());
-  say('Studio script copied.');
+  say('script copied');
 };
 
 async function poll() {
@@ -613,7 +614,7 @@ async function poll() {
     await render(s);
     // A map given to the exe (dropped on it) builds by itself too.
     if (s.map && !s.built && !s.busy && autoBuilt !== s.map) { autoBuilt = s.map; if (!s.log.trim()) await act('/build?scale=' + scaleValue()); }
-  } catch { say('Studshift is closed. Start studshift.exe again.'); document.querySelector('footer').classList.add('down'); }
+  } catch { say('studshift is closed, reopen studshift.exe'); document.querySelector('footer').classList.add('down'); }
   setTimeout(poll, 1500);
 }
 poll();

@@ -27,7 +27,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     private string VisualFolder => Folder("visuals");
     private string Cache => Path.Combine(_home, "cache", "uploads.json");
     private bool Built => _map != null && File.Exists(Folder("visuals", "visuals.json")) && File.Exists(Folder("collision", _map + ".rbxm"))
-        && File.Exists(Folder("visuals", "materials-v5.json"))
+        && File.Exists(Folder("visuals", "materials-v6.json"))
         && File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")) >= File.GetLastWriteTimeUtc(BspFile);
 
     public async Task<int> Serve(string? map, CancellationToken cancel, bool browser = true, Action<string>? started = null)
@@ -79,7 +79,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         var token = request.Headers["X-Token"] ?? (get ? request.QueryString["t"] : null);
         if (token != _token)
         {
-            Reply(context, 403, "text/plain", "Open the address Studshift printed."u8.ToArray());
+            Reply(context, 403, "text/plain", "open the link studshift printed"u8.ToArray());
             return;
         }
         var query = request.QueryString;
@@ -110,7 +110,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         }
         if (request.HttpMethod != "POST" || _busy)
         {
-            Reply(context, _busy ? 409 : 404, "text/plain", Encoding.UTF8.GetBytes(_busy ? "Still working." : "Not found."));
+            Reply(context, _busy ? 409 : 404, "text/plain", Encoding.UTF8.GetBytes(_busy ? "still working" : "Not found."));
             return;
         }
         switch (path)
@@ -236,7 +236,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             pictures,
             sky = report.Sky,
             lighting = Read<RobloxLighting>("collision", "lighting.json"),
-            materials = Read<List<MaterialNote>>("visuals", "materials-v5.json") ?? [],
+            materials = Read<List<MaterialNote>>("visuals", "materials-v6.json") ?? [],
             models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, seeThrough = m.Glass || m.AlphaMode != "OPAQUE", flagged = Flagged(m.Material) || Flagged(m.Model ?? "") })
                 .OrderByDescending(m => m.flagged).ThenByDescending(m => m.prop).ToList(),
             parts = (Read<List<SpecialPart>>("collision", "parts.json") ?? []).Select(p => new
@@ -260,7 +260,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         {
             try
             {
-                Console.WriteLine(await job() == 0 ? "Finished." : "Stopped with problems; see above.");
+                Console.WriteLine(await job() == 0 ? "done" : "stopped, check the log");
             }
             // The page must not stay "working" whatever the job threw.
             catch (Exception e) { Console.WriteLine($"Error: {e.Message}"); }
@@ -290,7 +290,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         OutputDirectory.Open(VisualFolder, overwrite: true).Write("coverage.txt", Encoding.UTF8.GetBytes(string.Join('\n', lines.Distinct())));
         using var assets = AssetFileSystem.ForCounterStrikeSource(GameLocator.Resolve(null), [], Bsp.Parse(File.ReadAllBytes(BspFile)).Pakfile);
         var special = visual.Meshes.Select(m => m.Material).Distinct().Order().Select(m => Describe(assets, m)).Where(m => m.Notes.Count > 0);
-        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials-v5.json",
+        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials-v6.json",
             JsonSerializer.SerializeToUtf8Bytes(special, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         return 0;
     }
@@ -300,7 +300,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     private static MaterialNote Describe(AssetFileSystem assets, string material)
     {
         if (assets.TryRead($"materials/{material}.vmt") is not { } asset)
-            return new(material, ["No .vmt file found: flat colour."], "");
+            return new(material, ["no .vmt, using a flat colour"], "");
         var text = Encoding.UTF8.GetString(asset.Data);
         try
         {
@@ -309,7 +309,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         }
         catch (Exception e) when (e is InvalidDataException or FileNotFoundException)
         {
-            return new(material, ["This .vmt could not be read: flat colour."], text);
+            return new(material, ["broken .vmt, using a flat colour"], text);
         }
     }
 
@@ -325,7 +325,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         var meshes = first == 0 ? [] : StudioLogs().Select(log => MapUpload.MeshIds(ReadShared(log), first)).FirstOrDefault(m => m.Length > 0) ?? [];
         if (meshes.Length == 0)
         {
-            Console.WriteLine("The mesh IDs are not in a Studio log yet. Upload, run the Studio script, then try again.");
+            Console.WriteLine("no mesh ids yet. upload, run the studio script, try again");
             return 1;
         }
         return await run(["upload", "--visuals", VisualFolder, "--output", upload, "--cache", Cache, .. skipArgs,
