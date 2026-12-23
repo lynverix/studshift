@@ -1,22 +1,26 @@
 # Handoff
 
 ## Start here (latest; overrides anything older below)
-The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`). 163 tests pass, 2 skipped.
-It builds collision, textures, props, lights, sky, `.rbxm` and `.rbxl`, particles and glow, with a
-3D preview, part editing and an optional Studio plugin that runs `finish.lua`. All committed.
+The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`). 167 tests pass, 2 skipped.
+It builds collision, textures, props, lights, sky, water colour, particles, glow, `.rbxm` and `.rbxl`,
+with a 3D preview, part editing, upload, Open Use and an optional Studio plugin. All committed.
 
-Waiting on the user (a test, not code):
-1. Upload and Make Open Use from the page have never been run. Pictures are checked by eye first.
-   With an alt account key: Studio signed into the alt, and `Documents\Studshift Maps\cache\uploads.json`
-   renamed so assets are not reused from the other account. Whether the key was changed is unknown.
-2. Not seen in Studio: particles, glow, `.rbxl` Lighting, the plugin, the fixed angled boosters.
+**Uploading is risky.** The account was warned twice for pictures with off-site links (surf_insects QR
+code; surf_nova credits banner with a Twitch link, uploaded from the app). Never retry after a refusal
+or switch accounts to get round it. Cleaned copies are in `replacements/` and
+`Documents\Studshift Mapseplacements`, which the app uses. The name check cannot see picture
+contents, so every picture needs looking at full size. `peposleep` was uploaded from the app although
+the user had asked to add it only by hand.
 
-Open work:
-- Light preview is an estimate; needs a Studio and preview screenshot of the same spot to tune.
-- The Roblox sky appears only after the Studio script runs (it needs uploaded pictures).
-- Not carried over: texture blending, animation, scrolling, reflections, water, 3D skybox, sounds, light baking.
-- Bonus zones with no trigger in the map (surf_aircontrol) must be added by hand. The user dropped this.
-- Maps to try particles and glow on: `Documents\porting\surf_nova`, `surf_techslop`, `surf_insects`.
+The user has now run upload and the Studio script on surf_nova and calls the result "good enough".
+Water was a flat Neon sheet; it is now dimmed and half see-through, not yet seen in Studio.
+
+Suggested next, in order:
+1. Warn about links and QR codes by reading the pictures themselves before upload.
+2. Cyan cast on walls and overall CS:S look: baked lightmap colour is not reproduced.
+3. Not seen or confirmed in Studio: particles, sprite glows, angled boosters, "Color strength".
+
+Also not carried over: texture blending, animation, scrolling, reflections, 3D skybox, sounds.
 
 Working notes: the user has limited usage, so keep checks small. Start test copies with
 `STUDSHIFT_NO_BROWSER=1` and a `STUDSHIFT_HOME` under `.research`, and view them in Devin's Browser tab.
