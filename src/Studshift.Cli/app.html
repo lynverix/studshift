@@ -72,6 +72,10 @@
   figure.flag { color:var(--text); border-color:var(--flag); }
   figure img { width:100%; aspect-ratio:1; object-fit:contain; display:block; background:repeating-conic-gradient(#232327 0 25%,#18181b 0 50%) 0 0/20px 20px; }
   figure.off img { opacity:.2; }
+  figure.off::before { content:"NOT UPLOADING"; display:block; margin-bottom:6px; color:var(--flag); font-weight:600; text-align:center; }
+  .unticked { margin-bottom:14px; padding:2px 10px; border:1px solid var(--flag); border-radius:8px; }
+  .unticked p { display:flex; gap:8px; align-items:center; margin:6px 0; overflow-wrap:anywhere; }
+  .unticked img { width:40px; height:40px; flex:none; object-fit:contain; }
   figure input:not([type=checkbox]) { width:100%; margin:6px 0; }
   pre { font:12px/1.5 Consolas,monospace; white-space:pre-wrap; overflow:auto; overflow-wrap:anywhere; max-height:220px; margin:4px 0; }
   .muted { color:var(--muted); }
@@ -132,11 +136,13 @@
     <section class="page" data-for="textures">
       <p class="muted">red = sketchy name, unticked for you. names can't tell you what's in a picture, so check the rest for qr codes, links, slurs, nudity and real people. type under one to rename it</p>
       <p><label><input type="checkbox" id="checked"> i checked every ticked picture</label></p>
+      <details class="unticked"></details>
       <details id="materials"></details>
       <div id="pictures"></div>
     </section>
     <section class="page" data-for="export">
       <p id="review" class="muted">tick "i checked every ticked picture" in textures and vmts first</p>
+      <details class="unticked"></details>
       <p><button class="main" id="upload">Upload</button> <button id="place">Open in Studio</button> <button id="script" disabled>Copy Studio script</button> <button id="openuse">Make Open Use</button></p>
       <p><label><input type="checkbox" id="auto"> run the studio script for me</label></p>
       <p class="muted">ticked: adds a small studio plugin. upload, open in studio, wait, save the place, then make open use. restart studio if it was already open. using an alt's key? sign studio into the alt first.</p>
@@ -209,7 +215,17 @@ function fill() {
   $('fields').replaceChildren(el('h2', { textContent: 'Part' }), el('p', { className: 'muted', textContent: 'click a part in the list to edit' }));
   $('modelFields').replaceChildren(el('h2', { textContent: 'Model' }), el('p', { className: 'muted', textContent: 'click a model to view or rename' }));
   $('pictures').replaceChildren(...data.pictures.map(picture));
+  listUnticked();
   load3d();
+}
+
+// Everything that will be left out of the next upload, so it can be seen in one place.
+function listUnticked() {
+  const left = data.pictures.filter(p => skip.has(p.file));
+  document.querySelectorAll('.unticked').forEach(box => box.replaceChildren(
+    el('summary', { textContent: `Unticked, will NOT upload (${left.length})` }),
+    ...(left.length ? left.map(p => el('p', {}, el('img', { loading: 'lazy', alt: '', src: file(p.file) }), p.file.replace(/^textures\//, '')))
+      : [el('p', { textContent: 'nothing. every picture will upload' })])));
 }
 
 function picture(p) {
@@ -222,7 +238,7 @@ function picture(p) {
     el('input', { value: data.names[p.file] || '', placeholder: name.split('/').pop().replace('.png', ''), ariaLabel: 'Roblox name for ' + name,
       onchange: e => rename(p.file, e.target.value) }),
     el('label', {}, box, ' ' + name));
-  box.onchange = () => { box.checked ? skip.delete(p.file) : skip.add(p.file); figure.classList.toggle('off', !box.checked); };
+  box.onchange = () => { box.checked ? skip.delete(p.file) : skip.add(p.file); figure.classList.toggle('off', !box.checked); listUnticked(); };
   return figure;
 }
 

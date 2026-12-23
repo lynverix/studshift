@@ -6,6 +6,12 @@ namespace Studshift.Tests;
 
 public class AppTests
 {
+    [Theory]
+    [InlineData("textures/kappa/nova_credits.png", true)]
+    [InlineData("textures/kappa/peposleep.alpha.png", true)]
+    [InlineData("textures/lab/greymetal_labwall_02.png", false)]
+    public void PicturesLikelyToCarryLinksStartUnticked(string file, bool flagged) => Assert.Equal(flagged, App.Flagged(file));
+
     [Fact]
     public void CoverageNamesWhatIsNotPorted()
     {

@@ -16,7 +16,7 @@ using Studshift.Core.Roblox;
 public sealed partial class App(Func<string[], Task<int>> run, string? home = null)
 {
     // Change the number to make every map build again. It is the last file a build writes.
-    private const string MaterialsFile = "materials-v15.json";
+    private const string MaterialsFile = "materials-v16.json";
     private readonly string _home = Path.GetFullPath(home ?? Environment.GetEnvironmentVariable("STUDSHIFT_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Studshift Maps"));
     private readonly string _token = System.Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -252,11 +252,11 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         lock (_log) _log.Clear();
     }
 
-    [GeneratedRegex("sex|nude|naked|porn|hentai|saddam|hitler|nazi|swastika|weed|drug|blood|gore|beer|vodka|discord|youtube|www|http|logo|madison|hic[ _]|fuck|shit|dick|penis|boob|tits|ahegao|rape|kys|nigg|fag", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("sex|nude|naked|porn|hentai|saddam|hitler|nazi|swastika|weed|drug|blood|gore|beer|vodka|discord|youtube|www|http|logo|madison|hic[ _]|fuck|shit|dick|penis|boob|tits|ahegao|rape|kys|nigg|fag|credit|thank|twitch|twitter|instagram|qr[_ ]?code|peposleep", RegexOptions.IgnoreCase)]
     private static partial Regex Suspect();
 
     /// <summary>A name worth a second look before it reaches Roblox. It says nothing about what a picture shows.</summary>
-    private static bool Flagged(string name) => NameFilter.Clean(name) != name || Suspect().IsMatch(name);
+    public static bool Flagged(string name) => NameFilter.Clean(name) != name || Suspect().IsMatch(name);
 
     private T? Read<T>(params string[] parts) where T : class => File.Exists(Folder(parts))
         ? JsonSerializer.Deserialize<T>(File.ReadAllText(Folder(parts)), MapEdits.Json) : null;
@@ -321,7 +321,10 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             .. File.Exists(Folder("upload", "edits.json")) ? ["--edits", Folder("upload", "edits.json")] : Array.Empty<string>()]);
         if (code != 0) return code;
         Console.WriteLine("Building textures and models...");
-        code = await run(["visuals", BspFile, "--output", VisualFolder, "--scale", scale, "--overwrite"]);
+        // Cleaned copies of pictures that must not be uploaded as they are, by their path under "textures".
+        var replacements = Path.Combine(_home, "replacements");
+        code = await run(["visuals", BspFile, "--output", VisualFolder, "--scale", scale, "--overwrite",
+            .. Directory.Exists(replacements) ? ["--replace", replacements] : Array.Empty<string>()]);
         if (code != 0) return code;
 
         var visual = Report();
