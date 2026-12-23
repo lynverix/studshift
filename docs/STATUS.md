@@ -9,6 +9,7 @@ turn in finish.lua. Not separately confirmed: full play test on surf_nova10, wat
 see-through texture.
 
 ## Verified by the user
+- surf_insects (KSF tier 5) completed in Roblox at 1/14.25 scale; its 72 images and 248 meshes are Open Use.
 - surf_nova collision plays well, no bumps, bonuses work (surf_nova6).
 - Lighting script looks fine; a single uploaded mesh matched the collision exactly (12, 30, 272).
 - `finish.lua` ran: 248 meshes placed, 0 missing (first, backwards-faced upload).
