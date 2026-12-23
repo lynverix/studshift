@@ -436,15 +436,17 @@ async Task<int> Convert(Arguments cli, string input)
     foreach (var (label, scale) in scales)
     {
         var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden);
+        RobloxLighting? sunAndSky = null;
         report = report with { Sources = sources };
         if (lighting)
         {
-            root.Children.Add(LightingExport.Script(LightingExport.Read(map, new CoordinateTransform(scale))));
+            root.Children.Add(LightingExport.Script(sunAndSky = LightingExport.Read(map, new CoordinateTransform(scale))));
             var (lights, lamps) = LightExport.Export(map, new CoordinateTransform(scale));
             if (lights != null) root.Children.Add(lights);
             Console.WriteLine($"Lights: {lamps} map lights -> {lights?.Children.Count ?? 0} Roblox lights");
         }
         var special = MapEdits.Apply(root, scale, edits);
+        if (sunAndSky != null) target.Write($"lighting{Suffix(label)}.json", JsonSerializer.SerializeToUtf8Bytes(sunAndSky, MapEdits.Json));
         target.Write($"parts{Suffix(label)}.json", JsonSerializer.SerializeToUtf8Bytes(special, MapEdits.Json));
         var modelName = name + Suffix(label) + extension;
         if (report.Exported > 0)

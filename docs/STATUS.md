@@ -67,3 +67,7 @@ No git commits. `out/` holds generated output.
 ## App: black theme, floating editor, light clicking
 - Lights render per mesh (64 per mesh, spot cones, no shadows, no baking). Click a dot to edit; drag or middle-drag turns.
 - Fixed: light colours were lost in parts.json. 155 tests pass, 2 skipped.
+
+## App: editor layout and Roblox-style lighting estimate
+- Full-window layout with docked inspector, custom controls, status pill.
+- Preview lighting: linear light, map ambient, sky colour, optional sun, lamps. No shadows or tone mapping; Roblox does not publish its light falloff, so the falloff is an estimate.

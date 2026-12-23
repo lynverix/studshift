@@ -27,7 +27,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     private string VisualFolder => Folder("visuals");
     private string Cache => Path.Combine(_home, "cache", "uploads.json");
     private bool Built => _map != null && File.Exists(Folder("visuals", "visuals.json")) && File.Exists(Folder("collision", _map + ".rbxm"))
-        && File.Exists(Folder("visuals", "materials-v4.json"))
+        && File.Exists(Folder("visuals", "materials-v5.json"))
         && File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")) >= File.GetLastWriteTimeUtc(BspFile);
 
     public async Task<int> Serve(string? map, CancellationToken cancel, bool browser = true, Action<string>? started = null)
@@ -234,7 +234,9 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         return new
         {
             pictures,
-            materials = Read<List<MaterialNote>>("visuals", "materials-v4.json") ?? [],
+            sky = report.Sky,
+            lighting = Read<RobloxLighting>("collision", "lighting.json"),
+            materials = Read<List<MaterialNote>>("visuals", "materials-v5.json") ?? [],
             models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, seeThrough = m.Glass || m.AlphaMode != "OPAQUE", flagged = Flagged(m.Material) || Flagged(m.Model ?? "") })
                 .OrderByDescending(m => m.flagged).ThenByDescending(m => m.prop).ToList(),
             parts = (Read<List<SpecialPart>>("collision", "parts.json") ?? []).Select(p => new
@@ -288,7 +290,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         OutputDirectory.Open(VisualFolder, overwrite: true).Write("coverage.txt", Encoding.UTF8.GetBytes(string.Join('\n', lines.Distinct())));
         using var assets = AssetFileSystem.ForCounterStrikeSource(GameLocator.Resolve(null), [], Bsp.Parse(File.ReadAllBytes(BspFile)).Pakfile);
         var special = visual.Meshes.Select(m => m.Material).Distinct().Order().Select(m => Describe(assets, m)).Where(m => m.Notes.Count > 0);
-        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials-v4.json",
+        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials-v5.json",
             JsonSerializer.SerializeToUtf8Bytes(special, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         return 0;
     }
@@ -344,7 +346,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     }
 
     private static void Json(HttpListenerContext context, object value) =>
-        Reply(context, 200, "application/json", JsonSerializer.SerializeToUtf8Bytes(value, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Reply(context, 200, "application/json", JsonSerializer.SerializeToUtf8Bytes(value, MapEdits.Json));
 
     private static void Reply(HttpListenerContext context, int status, string type, byte[] data)
     {

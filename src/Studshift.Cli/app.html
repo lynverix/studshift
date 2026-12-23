@@ -5,96 +5,114 @@
 <title>Studshift</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
 <style>
-  :root { --bg:#000; --raised:#0a0a0a; --line:#242424; --strong:#3d3d3d; --text:#ededed; --muted:#8f8f8f; --flag:#ff4d4f; }
+  :root { --bar:#09090b; --view:#111113; --input:#18181b; --line:#27272a; --strong:#3f3f46; --text:#ededef; --muted:#a1a1aa; --flag:#ff5d62; }
   * { box-sizing:border-box; }
-  body { margin:0; height:100vh; overflow:hidden; display:flex; flex-direction:column; background:var(--bg); color:var(--text); font:13px/1.5 Geist,"Segoe UI",sans-serif; color-scheme:dark; }
-  header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
-  h1 { font-size:15px; font-weight:600; letter-spacing:-.02em; margin:0 auto 0 0; }
-  h2 { font-size:13px; font-weight:500; margin:0 0 8px; }
-  button, select, input, .file::file-selector-button { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:5px 10px; }
-  button, select, .file::file-selector-button { cursor:pointer; }
+  html, body { width:100vw; height:100vh; margin:0; overflow:hidden; }
+  body { display:flex; flex-direction:column; background:var(--bar); color:var(--text); font:12px/1.5 Geist,"Segoe UI",sans-serif; color-scheme:dark; }
+  button, select, input:not([type=checkbox]):not([type=range]):not([type=color]), .pill { height:28px; font:inherit; color:var(--text); background:var(--input); border:1px solid var(--line); border-radius:6px; padding:0 10px; }
+  button, .pill { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  button, select { cursor:pointer; }
   button:hover:enabled, select:hover, input:hover { border-color:var(--strong); }
-  button.main { background:var(--text); border-color:var(--text); color:#000; font-weight:500; }
+  button.main { background:var(--text); border-color:var(--text); color:#09090b; font-weight:500; }
   button:disabled { opacity:.4; cursor:default; }
-  .file { max-width:230px; }
   :focus-visible { outline:2px solid #fff; outline-offset:1px; }
-  input[type=checkbox], input[type=range] { accent-color:#fff; padding:0; }
-  input[type=range] { width:100%; }
+  svg { width:14px; height:14px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  h1 { font-size:13px; font-weight:600; margin:0 auto 0 0; }
+  h2 { font-size:12px; font-weight:600; margin:0 0 10px; }
+  header { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--line); }
+  .pill { max-width:220px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; display:block; line-height:26px; }
   main { flex:1; min-height:0; display:flex; flex-direction:column; }
   #work { flex:1; min-height:0; display:flex; flex-direction:column; }
-  #empty { padding:40px 16px; }
-  nav { display:flex; flex-wrap:wrap; padding:0 8px; border-bottom:1px solid var(--line); }
-  nav button { border:0; border-bottom:1px solid transparent; border-radius:0; color:var(--muted); padding:8px; }
-  nav button[aria-selected=true] { color:var(--text); border-bottom-color:var(--text); }
-  #stage { flex:1; min-height:0; display:grid; grid-template-columns:260px minmax(0,1fr); }
-  aside { overflow:auto; padding:12px; border-right:1px solid var(--line); }
-  .viewport { position:relative; min-width:0; min-height:0; }
+  #empty { margin:auto; color:var(--muted); padding:16px; }
+  nav { display:flex; flex-wrap:wrap; gap:2px; padding:4px 8px; border-bottom:1px solid var(--line); }
+  nav button { background:none; border-color:transparent; color:var(--muted); }
+  nav button[aria-selected=true] { background:var(--input); border-color:var(--line); color:var(--text); }
+  #stage { flex:1; min-height:0; display:grid; grid-template-columns:240px minmax(0,1fr) 280px; }
+  aside { overflow:auto; padding:12px; min-height:0; }
+  #side { border-right:1px solid var(--line); }
+  #card { border-left:1px solid var(--line); }
+  .viewport { position:relative; min-width:0; min-height:0; background:var(--view); }
   canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; display:block; }
-  #viewing { position:absolute; left:12px; bottom:4px; pointer-events:none; }
-  #card { position:absolute; top:12px; right:12px; width:min(290px,70%); max-height:calc(100% - 48px); overflow:auto; background:rgba(10,10,10,.94); border:1px solid var(--line); border-radius:8px; padding:12px; }
-  #card label { display:grid; grid-template-columns:62px 1fr 1fr 1fr; gap:4px; margin-bottom:6px; align-items:center; }
-  #card input:not([type=checkbox]):not([type=range]):not([type=color]) { min-width:0; width:100%; }
-  .row { display:flex; gap:6px; align-items:center; margin-bottom:8px; }
-  #card .row input { width:64px; }
-  .page { flex:1; min-height:0; overflow:auto; padding:16px; }
-  .item { display:block; width:100%; text-align:left; margin-bottom:2px; overflow-wrap:anywhere; border-color:transparent; }
-  .item[aria-pressed=true] { background:#1a1a1a; border-color:var(--strong); }
+  #viewing { position:absolute; left:10px; bottom:8px; margin:0; padding:2px 8px; border-radius:6px; background:var(--bar); color:var(--muted); pointer-events:none; }
+  #card label { display:grid; grid-template-columns:58px 1fr 1fr 1fr; gap:4px; margin-bottom:6px; align-items:center; }
+  #card label input:not([type=checkbox]) { min-width:0; width:100%; padding:0 6px; }
+  .row { display:flex; margin-bottom:12px; }
+  .row > * { border-radius:0 !important; margin-left:-1px; }
+  .row > :first-child { border-radius:6px 0 0 6px !important; margin:0; }
+  .row > :last-child { border-radius:0 6px 6px 0 !important; }
+  .row input { width:64px; min-width:0; flex:1; text-align:center; }
+  .row span { display:flex; align-items:center; padding:0 8px; border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
+  input[type=checkbox] { accent-color:#fff; margin:0 4px 0 0; vertical-align:-2px; }
+  input[type=range] { appearance:none; width:100%; height:16px; margin:4px 0; background:none; cursor:pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:2px; background:var(--strong); }
+  input[type=range]::-webkit-slider-thumb { appearance:none; width:12px; height:12px; margin-top:-4px; border-radius:50%; background:var(--text); border:0; }
+  input[type=range]::-moz-range-track { height:4px; border-radius:2px; background:var(--strong); }
+  input[type=range]::-moz-range-thumb { width:12px; height:12px; border-radius:50%; background:var(--text); border:0; }
+  input[type=color] { width:48px; height:28px; padding:2px; background:var(--input); border:1px solid var(--line); border-radius:6px; vertical-align:middle; }
+  .page { flex:1; min-height:0; overflow:auto; padding:16px; background:var(--view); }
+  .item { display:flex; width:100%; height:auto !important; min-height:28px; text-align:left; white-space:normal; overflow-wrap:anywhere; background:none; border-color:transparent; }
+  .item[aria-pressed=true] { background:var(--input); border-color:var(--strong); }
   .flag { border-color:var(--flag); color:var(--flag); }
   summary { cursor:pointer; padding:6px 0; overflow-wrap:anywhere; }
   #parts > details, #models > details { border-bottom:1px solid var(--line); }
   #materials { margin-bottom:14px; }
   #materials details { padding-left:16px; }
   #pictures { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; }
-  figure { margin:0; background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:8px; min-width:0; overflow-wrap:anywhere; }
+  figure { margin:0; background:var(--bar); border:1px solid var(--line); border-radius:8px; padding:8px; min-width:0; overflow-wrap:anywhere; }
   figure.flag { color:var(--text); border-color:var(--flag); }
-  figure img { width:100%; aspect-ratio:1; object-fit:contain; display:block; background:repeating-conic-gradient(#1c1c1c 0 25%,#111 0 50%) 0 0/20px 20px; }
+  figure img { width:100%; aspect-ratio:1; object-fit:contain; display:block; background:repeating-conic-gradient(#232327 0 25%,#18181b 0 50%) 0 0/20px 20px; }
   figure.off img { opacity:.2; }
   figure input:not([type=checkbox]) { width:100%; margin:6px 0; }
   pre { font:12px/1.5 Consolas,monospace; white-space:pre-wrap; overflow:auto; overflow-wrap:anywhere; max-height:220px; margin:4px 0; }
   .muted { color:var(--muted); }
-  footer { border-top:1px solid var(--line); padding:0 16px; }
+  footer { border-top:1px solid var(--line); padding:4px 12px; }
+  footer summary { display:inline-block; max-width:100%; padding:1px 10px; border:1px solid var(--line); border-radius:999px; background:var(--input); list-style:none; }
+  footer.down summary { border-color:var(--flag); color:var(--flag); }
   [hidden] { display:none !important; }
   @media (max-width:1100px) { #pictures { grid-template-columns:repeat(5,minmax(0,1fr)); } }
-  @media (max-width:700px) { #pictures { grid-template-columns:repeat(2,minmax(0,1fr)); } #stage { grid-template-columns:1fr; grid-template-rows:minmax(0,1fr) 34%; } aside { order:1; border:0; border-top:1px solid var(--line); } #card { width:min(250px,75%); max-height:55%; } }
+  @media (max-width:750px) { #pictures { grid-template-columns:repeat(2,minmax(0,1fr)); } #stage { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:minmax(0,3fr) minmax(0,2fr); } .viewport { grid-column:1/-1; grid-row:1; } aside { border-top:1px solid var(--line); } }
 </style>
 
 <header id="top">
   <h1>Studshift</h1>
   <select id="maps" aria-label="Maps added before"></select>
-  <input type="file" id="file" class="file" accept=".bsp" aria-label="Open a .bsp file">
+  <input type="file" id="file" accept=".bsp" hidden>
+  <button id="open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M12 18v-6M9 15h6"/></svg>Open .bsp</button>
+  <span class="pill" id="fileName">No map open</span>
   <select id="scale" aria-label="Scale"><option value="fit">Scale 1/14.25</option><option value="1/16">Scale 1/16</option></select>
-  <button id="build">Rebuild</button>
-  <button id="folder">Open folder</button>
-  <button class="main" id="save">Save and rebuild</button>
+  <button id="build"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Rebuild</button>
+  <button id="folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open folder</button>
+  <button class="main" id="save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 3v6h8M7 21v-8h10v8"/></svg>Save and rebuild</button>
 </header>
 <main>
-  <p id="empty" class="muted">Open a .bsp, or drop one anywhere on this page. It builds by itself and then shows a preview.</p>
+  <p id="empty">Open a .bsp, or drop one anywhere on this page. It builds by itself and then shows a preview.</p>
   <div id="work" hidden>
     <nav>
       <button data-tab="map">Map and parts</button><button data-tab="models">Models</button><button data-tab="textures">Textures and VMTs</button>
       <button data-tab="lights">Lights</button><button data-tab="export">Upload and Studio</button>
     </nav>
     <div id="stage">
-      <aside>
+      <aside id="side">
         <section data-for="map"><button class="item whole">Show whole map</button><div id="parts"></div></section>
         <section data-for="models"><button class="item whole">Show whole map</button><div id="models"></div></section>
         <section data-for="lights">
           <h2>All lights</h2>
           <p>Brightness <output id="brightnessOut"></output><input type="range" id="brightness" min="0" max="3" step="0.1" aria-label="Brightness of all lights"></p>
           <p>Reach <output id="rangeOut"></output><input type="range" id="range" min="0.2" max="3" step="0.1" aria-label="Reach of all lights"></p>
+          <p><label><input type="checkbox" id="sun">Add the sun (for open areas)</label></p>
           <button class="item whole">Show whole map</button>
-          <p class="muted">Click a dot to edit that light. Drag to turn. The preview has no shadows.</p>
+          <p class="muted">The preview estimates Roblox lighting from this map's ambient light, sun, sky colour and lamps. It has no shadows, so check the final look in Studio.</p>
         </section>
       </aside>
       <div class="viewport">
         <canvas id="view" aria-label="3D preview. Drag with the left or middle button to turn, scroll to zoom."></canvas>
-        <p id="viewing" class="muted"></p>
-        <div id="card">
-          <div data-for="map" id="fields"></div>
-          <div data-for="models" id="modelFields"></div>
-          <div data-for="lights"><h2>Light</h2><div class="row" id="lampNav"></div><div id="lampFields"></div></div>
-        </div>
+        <p id="viewing"></p>
       </div>
+      <aside id="card">
+        <div data-for="map" id="fields"></div>
+        <div data-for="models" id="modelFields"></div>
+        <div data-for="lights"><h2>Light</h2><div class="row" id="lampNav"></div><div id="lampFields"></div></div>
+      </aside>
     </div>
     <section class="page" data-for="textures">
       <p class="muted">Red outlines have names worth checking and start unticked. Names cannot show what a picture contains, so click through the rest for QR codes, links, slurs, nudity and real people. Type under a picture to rename it on Roblox.</p>
@@ -132,9 +150,11 @@ const scaleValue = () => encodeURIComponent($('scale').value);
 
 async function render(s) {
   state = s;
+  document.querySelector('footer').classList.remove('down');
+  $('fileName').textContent = s.map ? s.map + '.bsp' : 'No map open';
   const list = JSON.stringify([s.maps, s.map]);
   if (list !== listed) { listed = list; $('maps').replaceChildren(new Option('Choose a map', ''), ...s.maps.map(m => new Option(m, m, false, m === s.map))); }
-  for (const id of ['build', 'file', 'maps', 'save', 'openuse']) $(id).disabled = s.busy;
+  for (const id of ['build', 'open', 'file', 'maps', 'save', 'openuse']) $(id).disabled = s.busy;
   $('build').disabled ||= !s.map;
   $('folder').disabled = !s.map;
   $('script').disabled = !s.script;
@@ -218,7 +238,28 @@ function fillMaterials() {
       el('pre', { textContent: m.text || 'No file.' }))));
 }
 
-let stale = true;
+let stale = true, skyColours = {};
+$('sun').onchange = () => stale = true;
+
+// Ambient, sky and sun as the model's LightingScript sets them in Roblox.
+function environment() {
+  const l = data.lighting, linear = c => c.map(v => (v / 255) ** 2.2), three = t => t ? [t.item1, t.item2, t.item3] : [70, 70, 70];
+  const average = faces => {
+    const found = faces.map(f => skyColours[f]).filter(Boolean);
+    return found.length ? [0, 1, 2].map(i => found.reduce((s, c) => s + c[i], 0) / found.length) : [0, 0, 0];
+  };
+  const up = average(['SkyboxUp']), side = average(['SkyboxLf', 'SkyboxRt', 'SkyboxFt', 'SkyboxBk']), down = average(['SkyboxDn']);
+  // The sky lights surfaces too (EnvironmentDiffuseScale), but far less than lamps do.
+  gl.uniform3fv(uniform.skyUp, linear(up).map(v => v * .35));
+  gl.uniform3fv(uniform.skyDown, linear(down).map(v => v * .35));
+  gl.uniform3fv(uniform.ambient, linear(three(l?.ambient)));
+  const tilt = ((l?.geographicLatitude ?? 23.5) - 23.5) * Math.PI / 180, turn = ((l?.clockTime ?? 14) - 6) * Math.PI / 12;
+  const sun = $('sun').checked && Math.sin(turn) > 0 ? linear(three(l?.sunColor)).map(v => v * (l?.brightness ?? 2) * .5) : [0, 0, 0];
+  gl.uniform3fv(uniform.sunColour, sun);
+  gl.uniform3fv(uniform.sunAt, [Math.cos(tilt) * Math.cos(turn), Math.cos(tilt) * Math.sin(turn), Math.sin(tilt)]);
+  const css = c => `rgb(${c.map(Math.round).join()})`;
+  canvas.dataset.sky = skyColours.SkyboxUp ? `linear-gradient(${css(up)}, ${css(side)} 55%, ${css(down)})` : '';
+}
 const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
 let lamps = [], markers = null;
 function fillLights() {
@@ -231,6 +272,17 @@ function fillLights() {
   const step = by => pickLight(((+number.value || (by > 0 ? 0 : 1)) - 1 + by + lamps.length) % lamps.length);
   $('lampNav').replaceChildren(el('button', { textContent: 'Previous', onclick: () => step(-1) }), number, el('span', { textContent: 'of ' + lamps.length }),
     el('button', { textContent: 'Next', onclick: () => step(1) }));
+  skyColours = {};
+  for (const [face, path] of Object.entries(data.sky || {})) {
+    const image = new Image();
+    image.onload = () => {
+      const c = el('canvas', { width: 1, height: 1 }).getContext('2d');
+      c.drawImage(image, 0, 0, 1, 1);
+      skyColours[face] = [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      stale = true;
+    };
+    image.src = file(path);
+  }
   $('lampFields').replaceChildren(el('p', { className: 'muted', textContent: lamps.length ? 'No light selected. Click a dot on the preview.' : 'This map has no lights.' }));
 }
 
@@ -315,15 +367,16 @@ for (const [type, source] of [
     layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; uniform mat4 view, model; out vec2 t; out float shade; out vec3 w, normal;
     void main(){ t=uv; shade=.65+.35*abs(dot(normalize(mat3(model)*n+vec3(1e-6)),normalize(vec3(.4,1.,.25)))); w=(model*vec4(p,1.)).xyz; normal=mat3(model)*n; gl_PointSize=7.; gl_Position=view*model*vec4(p,1.); }`],
   [gl.FRAGMENT_SHADER, `#version 300 es
-    precision highp float; in vec2 t; in float shade; in vec3 w, normal; uniform sampler2D image; uniform vec4 tint; uniform float cut; uniform int count; uniform vec4 lampAt[64]; uniform vec3 lampColour[64]; uniform vec4 lampAim[64]; out vec4 o;
-    void main(){ vec4 c=texture(image,t); if(cut>0.&&c.a<cut) discard; vec3 light=vec3(count>=0?.2*shade:shade);
-      for(int i=0;i<count;i++){ vec3 d=lampAt[i].xyz-w; float far=length(d), f=max(0.,1.-far/max(lampAt[i].w,.001)); if(dot(-d/max(far,.001),lampAim[i].xyz)<lampAim[i].w) continue; light+=1.8*lampColour[i]*f*(.3+.7*abs(dot(normalize(normal+vec3(1e-6)),d/max(far,.001)))); }
-      o=vec4(c.rgb*tint.rgb*light, tint.a*(cut>0.?c.a:1.)); }`]]) {
+    precision highp float; in vec2 t; in float shade; in vec3 w, normal; uniform sampler2D image; uniform vec4 tint; uniform float cut; uniform int count; uniform vec4 lampAt[64]; uniform vec3 lampColour[64]; uniform vec4 lampAim[64]; uniform vec3 ambient, skyUp, skyDown, sunColour, sunAt; out vec4 o;
+    void main(){ vec4 c=texture(image,t); if(cut>0.&&c.a<cut) discard; vec3 n=normalize(normal+vec3(1e-6)); if(!gl_FrontFacing) n=-n;
+      vec3 light=ambient+mix(skyDown,skyUp,n.y*.5+.5)+sunColour*max(dot(n,sunAt),0.);
+      for(int i=0;i<count;i++){ vec3 d=lampAt[i].xyz-w; float far=length(d), q=far/max(lampAt[i].w,.001), f=clamp(1.-q*q,0.,1.); if(dot(-d/max(far,.001),lampAim[i].xyz)<lampAim[i].w) continue; light+=lampColour[i]*f*max(dot(n,d/max(far,.001)),0.); }
+      vec3 base=c.rgb*tint.rgb; o=vec4(count<0?base*shade:pow(pow(base,vec3(2.2))*light,vec3(1./2.2)), tint.a*(cut>0.?c.a:1.)); }`]]) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader);
 }
 gl.linkProgram(program); gl.useProgram(program);
-const uniform = Object.fromEntries(['view', 'model', 'tint', 'cut', 'count', 'lampAt', 'lampColour', 'lampAim'].map(n => [n, gl.getUniformLocation(program, n)]));
+const uniform = Object.fromEntries(['view', 'model', 'tint', 'cut', 'count', 'lampAt', 'lampColour', 'lampAim', 'ambient', 'skyUp', 'skyDown', 'sunColour', 'sunAt'].map(n => [n, gl.getUniformLocation(program, n)]));
 const identity = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
 
 function texture(url) {
@@ -431,8 +484,11 @@ function draw() {
   gl.enable(gl.DEPTH_TEST);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   const lighting = tab === 'lights' && !only;
+  const sky = lighting && canvas.dataset.sky || 'none';
+  if (canvas.style.backgroundImage !== sky) canvas.style.backgroundImage = sky;
   if (lighting && stale) {
     stale = false;
+    environment();
     const shown = lamps.map(l => ({ ...lit(l), aim: l.aim, cone: l.cone }));
     for (const m of meshes) m.lit = m.bounds.map(b => reaching(shown, b));
     markers ||= { vao: gl.createVertexArray(), buffer: gl.createBuffer(), white: texture(null) };
@@ -532,6 +588,7 @@ async function add(f) {
     if (!s.built) await act('/build?scale=' + scaleValue());
   } catch (e) { say('Error: ' + e.message); }
 }
+$('open').onclick = () => $('file').click();
 $('file').onchange = e => { add(e.target.files[0]); e.target.value = ''; };
 ondragover = e => e.preventDefault();
 ondrop = e => { e.preventDefault(); add(e.dataTransfer.files[0]); };
@@ -556,7 +613,7 @@ async function poll() {
     await render(s);
     // A map given to the exe (dropped on it) builds by itself too.
     if (s.map && !s.built && !s.busy && autoBuilt !== s.map) { autoBuilt = s.map; if (!s.log.trim()) await act('/build?scale=' + scaleValue()); }
-  } catch (e) { say('Studshift is not answering: ' + e.message); }
+  } catch { say('Studshift is closed. Start studshift.exe again.'); document.querySelector('footer').classList.add('down'); }
   setTimeout(poll, 1500);
 }
 poll();
