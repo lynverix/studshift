@@ -15,7 +15,8 @@ Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance texture
 46 flat meshes and water unverified in Roblox.
 
 ## surf_techslop (2026-12-22, not yet tested)
-Outputs `out/techslop2`, `techslop_visuals2`, `techslop_upload` (uploaded). Added: stage 1 start and
+Outputs `out/techslop3`, `techslop_visuals3`, `techslop_upload` at scale 1/14.25 (uploaded): at 1/16 a CS:S
+72-unit gap is 4.5 studs and the 5-stud StrafesNET player did not fit. Awaiting the user's test. Added: stage 1 start and
 "<author>_startzone" courses, name-filtered teleports left unnamed, `NameFilter` for rude names.
 Content review before upload: `replacements/puffin/nodouble.alpha.png` removes a slur; the
 `madison/` photos of a real person are skipped (`--skip madison`). Review every new map's textures
