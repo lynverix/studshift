@@ -26,6 +26,18 @@ public class VmfTests
     }
 
     [CssFact]
+    public void CliWritesBinaryModelsUnlessAskedForXml()
+    {
+        using var temp = new TempDir();
+        var vmf = temp.Write("in/a.vmf", Fixtures.CubeVmf());
+        Assert.Equal(0, Env.Cli("convert", vmf, "--output", temp.At("binary")).Code);
+        var (code, output) = Env.Cli("convert", vmf, "--output", temp.At("xml"), "--xml");
+        Assert.True(code == 0, output);
+        Assert.True(File.Exists(temp.At("binary", "a.rbxm")));
+        Assert.True(File.Exists(temp.At("xml", "a.rbxmx")));
+    }
+
+    [CssFact]
     public void CliEmptyExportFails()
     {
         using var temp = new TempDir();

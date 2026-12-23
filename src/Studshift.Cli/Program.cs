@@ -474,7 +474,7 @@ sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
 
 sealed class Arguments
 {
-    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "ask", "all", "open-use"];
+    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "xml", "ask", "all", "open-use"];
     private readonly Queue<string> _positional = new();
     private readonly Dictionary<string, string?> _options = new(StringComparer.OrdinalIgnoreCase);
 
