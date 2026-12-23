@@ -19,7 +19,7 @@ Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance texture
 `visuals` exports the sky (side mapping verified by seam matching), flat overlay quads (22 of 27
 on surf_techslop lie in a surface plane) and decals; `finish.lua` adds the Sky under LightingScript.
 Outputs: `out/aircontrol4` + `aircontrol_visuals2`, `out/surf_nova18` + `surf_nova_visuals3`.
-Awaiting approval: 6 sky images per map (models are already uploaded). surf_nova and aircontrol
+Sky images of all four maps uploaded and Open Use (2026-12-22); aircontrol and nova finish.lua include them. surf_nova and aircontrol
 have no overlays or decals. surf_insects/techslop: ~600 lights (lag unmeasured), `FAKESKIES/*`
 materials have no texture.
 
@@ -56,7 +56,8 @@ files; unsupported content should be reported, not silently dropped.
   `Trigger#`, `Teleport#`, `Surf`, `Platform`. Bonus spawns take any unused number.
 - Lighting: a `LightingScript` as in `lighting_plugin.lua` (user OK'd the result).
 - Uploads: Open Cloud key from env var `STUDSHIFT_ROBLOX_API_KEY` (never print it), personal
-  account. Ask before uploading anything new. Skip `peposleep` until the user adds it via `--ask`.
+  account. Since 2026-12-22 the user wants map assets uploaded and made Open Use
+  without asking each time. Skip `peposleep` until the user adds it via `--ask`.
 - Glass: option of Roblox Glass (default) or tinted texture (`--glass`).
 
 ## Build, test, run
