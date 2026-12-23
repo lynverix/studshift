@@ -16,7 +16,7 @@ Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance texture
 
 ## Second map: surf_aircontrol (2026-12-22, not yet tested by the user)
 `convert` now writes binary `.rbxm` (`--xml` for `.rbxmx`); not yet loaded in Studio.
-Outputs: `out/aircontrol3` (collision), `out/aircontrol_visuals1` (not uploaded; needs approval:
+Outputs: `out/aircontrol3` (collision), `out/aircontrol_visuals1` (uploaded 2026-12-22 with approval, not Open Use:
 24 images, 6 models). Added from this map: timer zones from trigger names (momentum triggers win),
 `trigger_push` as `Booster` (approximation), bonus zones identical to map zones left out (that bonus
 is a speed mode). Open: `models/custom/course.mdl` and three others have no `.phy`; check in play
