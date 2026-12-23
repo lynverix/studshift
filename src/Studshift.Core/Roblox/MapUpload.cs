@@ -247,6 +247,10 @@ public static class MapUpload
             			part.Transparency = 0.6
             		elseif not texture then
             			if glow then part.Material = Enum.Material.Neon end
+            			-- Full strength Neon is a flat solid sheet, so water is dimmed and let through.
+            			if glow and alphaMode == "BLEND" then
+            				part.Color, part.Transparency = color:Lerp(Color3.new(), 0.3), 0.5
+            			end
             			part.Color = color
             		elseif alphaMode == "OPAQUE" and color == Color3.new(1, 1, 1) and not glow then
             			part.TextureID = texture
