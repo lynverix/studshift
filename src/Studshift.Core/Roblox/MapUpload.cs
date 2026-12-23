@@ -15,6 +15,8 @@ public sealed record UploadPlan(IReadOnlyList<UploadItem> Images, IReadOnlyList<
 {
     /// <summary>Texture file to its image.</summary>
     public required IReadOnlyDictionary<string, UploadItem> Textures { get; init; }
+    /// <summary>Roblox Sky property to its picture.</summary>
+    public IReadOnlyDictionary<string, UploadItem> Sky { get; init; } = new Dictionary<string, UploadItem>();
     public IEnumerable<UploadItem> Items => Images.Concat(Models.Select(m => m.Item));
 }
 
@@ -40,6 +42,14 @@ public static class MapUpload
             textures[file] = new UploadItem("Image", file, name + ".png", "image/png", File.ReadAllBytes(Path.Combine(visuals, file)));
         }
 
+        var sky = new Dictionary<string, UploadItem>();
+        foreach (var (property, file) in report.Sky ?? [])
+        {
+            if (skip?.Any(s => file.Contains(s, StringComparison.OrdinalIgnoreCase)) == true) continue;
+            sky[property] = textures[file] = new UploadItem("Image", file, $"{mapName}_{property}.png", "image/png",
+                File.ReadAllBytes(Path.Combine(visuals, file)));
+        }
+
         var gltfFile = Directory.GetFiles(visuals, "*.gltf").Single();
         var gltf = JsonNode.Parse(File.ReadAllText(gltfFile))!;
         var bin = File.ReadAllBytes(Path.ChangeExtension(gltfFile, ".bin"));
@@ -51,7 +61,7 @@ public static class MapUpload
         }).ToList();
 
         // Identical files under two names are one upload.
-        return new UploadPlan([.. textures.Values.DistinctBy(i => i.Key)], models) { Textures = textures };
+        return new UploadPlan([.. textures.Values.DistinctBy(i => i.Key)], models) { Textures = textures, Sky = sky };
     }
 
     /// <summary>
@@ -131,6 +141,22 @@ public static class MapUpload
                     meshes.Append(",{").AppendJoin(',', places.Select(p => "{" + string.Join(",", p.Select(N)) + "}")).Append('}');
                 meshes.Append("},\n");
             }
+        }
+
+        var sky = new StringBuilder();
+        foreach (var (property, item) in plan.Sky)
+        {
+            // Two faces with the same picture are uploaded once.
+            var file = plan.Images.First(image => image.Key == item.Key);
+            if (ids.TryGetValue(file.Key, out var id)) sky.Append($"\t\tsky.{property} = \"rbxassetid://{id}\"\n");
+        }
+        if (sky.Length > 0)
+        {
+            // Under the lighting script, which moves its children into Lighting when the map runs.
+            sky.Insert(0, "\t\tlocal holder = map:FindFirstChild(\"LightingScript\") or game:GetService(\"Lighting\")\n"
+                + "\t\tlocal old = holder:FindFirstChild(\"StudshiftSky\")\n\t\tif old then old:Destroy() end\n"
+                + "\t\tlocal sky = Instance.new(\"Sky\")\n\t\tsky.Name = \"StudshiftSky\"\n\t\tsky.CelestialBodiesShown = false\n");
+            sky.Append("\t\tsky.Parent = holder\n");
         }
 
         return $$"""
@@ -218,6 +244,9 @@ public static class MapUpload
             	model:Destroy()
             end
             folder.Parent = map
+            do -- sky
+            {{sky}}
+            end
 
             local missing = 0
             for name in meshes do

@@ -128,7 +128,13 @@ int Visuals(Arguments cli, string input)
     var unread = new List<string>();
     var props = bsp.Props();
     var models = PropVisuals.Load(props, assets, unread);
-    var report = VisualExport.Export(name, faces, displacements, assets, pakfile, transform, output, replace, cancel.Token, models);
+    var entities = bsp.Entities();
+    var overlays = bsp.Overlays();
+    var unplaced = new List<string>();
+    var decals = DecalExport.Faces(entities, faces, assets, unplaced);
+    var sky = entities.FirstOrDefault(e => e.ClassName == "worldspawn")?.Get("skyname");
+    var report = VisualExport.Export(name, [.. faces, .. overlays, .. decals], displacements, assets, pakfile, transform, output,
+        replace, cancel.Token, models, sky);
 
     Console.WriteLine($"{report.Surfaces} surfaces, {report.Triangles} triangles in {report.Meshes.Count} meshes");
     Console.WriteLine($"{report.Textures.Count} textures ({report.Textures.Count(t => t.Replaced)} replaced); review textures.html before uploading anything");
@@ -136,7 +142,9 @@ int Visuals(Arguments cli, string input)
     unread.ForEach(m => Console.WriteLine($"Missing: {m}"));
     Console.WriteLine($"{models.Sum(m => m.Places.Count)} of {props.Count} props, from {models.Count} models");
     if (displacements > 0) Console.WriteLine($"{displacements} displacement surfaces included.");
-    Console.WriteLine("Warning: overlays and decals are not exported yet. Nothing was uploaded.");
+    Console.WriteLine($"{overlays.Count} overlays, {decals.Count} decals, {report.Sky?.Count ?? 0} of 6 sky pictures");
+    unplaced.ForEach(m => Console.WriteLine($"Not applied: {m}"));
+    Console.WriteLine("Nothing was uploaded.");
     Console.WriteLine(output.Root);
     return report.Meshes.Count > 0 ? 0 : 1;
 }
@@ -413,7 +421,13 @@ async Task<int> Convert(Arguments cli, string input)
     {
         var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden);
         report = report with { Sources = sources };
-        if (lighting) root.Children.Add(LightingExport.Script(LightingExport.Read(map, new CoordinateTransform(scale))));
+        if (lighting)
+        {
+            root.Children.Add(LightingExport.Script(LightingExport.Read(map, new CoordinateTransform(scale))));
+            var (lights, lamps) = LightExport.Export(map, new CoordinateTransform(scale));
+            if (lights != null) root.Children.Add(lights);
+            Console.WriteLine($"Lights: {lamps} map lights -> {lights?.Children.Count ?? 0} Roblox lights");
+        }
         var modelName = name + Suffix(label) + extension;
         if (report.Exported > 0)
         {

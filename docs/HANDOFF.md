@@ -14,6 +14,15 @@ asset-permissions write). Studio log lines are cut near 1,000 characters.
 Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance textures may be absent;
 46 flat meshes and water unverified in Roblox.
 
+## Lights, sky, overlays, decals (2026-12-22, not yet seen in Studio)
+`convert` adds `Lights` (merged within 8 studs, no shadows; brightness/range approximate).
+`visuals` exports the sky (side mapping verified by seam matching), flat overlay quads (22 of 27
+on surf_techslop lie in a surface plane) and decals; `finish.lua` adds the Sky under LightingScript.
+Outputs: `out/aircontrol4` + `aircontrol_visuals2`, `out/surf_nova18` + `surf_nova_visuals3`.
+Awaiting approval: 6 sky images per map (models are already uploaded). surf_nova and aircontrol
+have no overlays or decals. surf_insects/techslop: ~600 lights (lag unmeasured), `FAKESKIES/*`
+materials have no texture.
+
 ## Second map: surf_aircontrol (2026-12-22, not yet tested by the user)
 `convert` now writes binary `.rbxm` (`--xml` for `.rbxmx`); not yet loaded in Studio.
 Outputs: `out/aircontrol3` (collision), `out/aircontrol_visuals1` (uploaded 2026-12-22 with approval, not Open Use:

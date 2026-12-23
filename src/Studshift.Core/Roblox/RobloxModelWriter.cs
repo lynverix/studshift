@@ -11,6 +11,7 @@ public sealed class RobloxInstance(string className, string name)
     public string Name { get; } = name;
     public RobloxPart? Part { get; init; }
     public Vec3? Velocity { get; init; }
+    public RobloxLight? Light { get; init; }
     public string? Source { get; init; }
     public bool Anchored { get; init; } = true;
     public int? Shape { get; init; }
@@ -82,6 +83,24 @@ public static class RobloxModelWriter
             xml.WriteAttributeString("name", "size");
             Vector(xml, part.Size);
             xml.WriteEndElement();
+        }
+
+        if (instance.Light is { } light)
+        {
+            Property(xml, "float", "Brightness", Number(light.Brightness));
+            Property(xml, "float", "Range", Number(light.Range));
+            Property(xml, "bool", "Shadows", "false");
+            xml.WriteStartElement("Color3");
+            xml.WriteAttributeString("name", "Color");
+            xml.WriteElementString("R", Number(light.Color.R / 255.0));
+            xml.WriteElementString("G", Number(light.Color.G / 255.0));
+            xml.WriteElementString("B", Number(light.Color.B / 255.0));
+            xml.WriteEndElement();
+            if (light.Angle is { } angle)
+            {
+                Property(xml, "float", "Angle", Number(angle));
+                Property(xml, "token", "Face", "5"); // Front
+            }
         }
 
         xml.WriteEndElement();

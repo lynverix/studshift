@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-22. 125 tests pass, 0 skipped (with `STUDSHIFT_SURF_BSP` set), on a machine with
+Updated 2026-12-22. 133 tests pass, 0 skipped (with `STUDSHIFT_SURF_BSP` set), on a machine with
 CS:S, `.tools/bspsrc` and VTFCmd.
 
 ## Open problem
@@ -19,6 +19,7 @@ see-through texture.
 - Start-view visibility fix (surf_nova7).
 
 ## Implemented
+- Map lights, skybox, overlays, decals (none seen in Studio yet).
 - Binary `.rbxm` output (not yet opened in Studio); zones from trigger names; `trigger_push`.
 - Formats: VPK, VTF, VMT, BSP (incl. LZMA, pakfile, faces, displacements), VMF, PHY.
 - `textures export-png`, `material inspect`, `map inspect/decompile` (BSPSource).

@@ -10,7 +10,7 @@ namespace Studshift.Core.Roblox;
 /// </summary>
 public static class RobloxBinaryWriter
 {
-    private enum Type : byte { String = 0x01, Bool = 0x02, Float = 0x04, Vector3 = 0x0E, CFrame = 0x10, Enum = 0x12, Color3uint8 = 0x1A }
+    private enum Type : byte { String = 0x01, Bool = 0x02, Float = 0x04, Color3 = 0x0C, Vector3 = 0x0E, CFrame = 0x10, Enum = 0x12, Color3uint8 = 0x1A }
 
     private sealed record Property(string Name, Type Type, Func<RobloxInstance, object?> Get, object? Default = null);
 
@@ -32,6 +32,12 @@ public static class RobloxBinaryWriter
         new("CFrame", Type.CFrame, i => i.Part),
         new("Velocity", Type.Vector3, i => i.Part is null ? null : i.Velocity, default(Vec3)),
         new("size", Type.Vector3, i => i.Part?.Size),
+        new("Brightness", Type.Float, i => i.Light is { } l ? (float)l.Brightness : null),
+        new("Range", Type.Float, i => i.Light is { } l ? (float)l.Range : null),
+        new("Shadows", Type.Bool, i => i.Light is null ? null : false),
+        new("Color", Type.Color3, i => i.Light is { } l ? new Vec3(l.Color.R / 255.0, l.Color.G / 255.0, l.Color.B / 255.0) : null),
+        new("Angle", Type.Float, i => i.Light?.Angle is { } angle ? (float)angle : null),
+        new("Face", Type.Enum, i => i.Light?.Angle is null ? null : 5u),
     ];
 
     public static void Write(Stream stream, RobloxInstance root)
@@ -124,6 +130,7 @@ public static class RobloxBinaryWriter
             case Type.Float:
                 Floats(data, values.Cast<float>());
                 break;
+            case Type.Color3:
             case Type.Vector3:
                 Vectors(data, [.. values.Cast<Vec3>()]);
                 break;

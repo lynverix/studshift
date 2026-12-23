@@ -18,7 +18,7 @@ public sealed record VisualTexture(string File, string Source, bool Replaced, Li
 
 public sealed record VisualReport(
     int Surfaces, int Triangles, int Displacements, List<VisualMesh> Meshes,
-    List<VisualTexture> Textures, List<string> Missing, List<string>? NotApplied = null);
+    List<VisualTexture> Textures, List<string> Missing, List<string>? NotApplied = null, Dictionary<string, string>? Sky = null);
 
 /// <summary>
 /// Visual geometry as glTF with external PNG textures, in studs and Roblox axes. Nothing is uploaded.
@@ -47,7 +47,7 @@ public static class VisualExport
     public static VisualReport Export(
         string name, IReadOnlyList<BspFace> faces, int displacements, AssetFileSystem assets, byte[]? pakfile,
         CoordinateTransform transform, OutputDirectory output, string? replacements = null, CancellationToken cancel = default,
-        IReadOnlyList<PropModel>? props = null)
+        IReadOnlyList<PropModel>? props = null, string? sky = null)
     {
         var textures = new Dictionary<string, VisualTexture>(StringComparer.OrdinalIgnoreCase);
         var missing = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -102,10 +102,17 @@ public static class VisualExport
             foreach (var (a, b, c) in triangles) chunk.Indices.AddRange([first + a, first + b, first + c]);
         }
 
+        var skybox = string.IsNullOrEmpty(sky) ? null : SkyExport.Export(sky, assets, (file, source, width, height, rgba) =>
+        {
+            var replacement = replacements is null ? null : Path.Combine(replacements, file["textures/".Length..]);
+            var replaced = File.Exists(replacement);
+            output.Write(file, replaced ? File.ReadAllBytes(replacement!) : Png.Encode(width, height, rgba));
+            textures[file] = new VisualTexture(file, source, replaced, [], 0);
+        }, missing);
         ExportPackedTextures();
         var meshes = WriteGltf(name, chunks, transform, output);
         var report = new VisualReport(surfaces, meshes.Sum(m => m.Triangles), displacements, meshes,
-            [.. textures.Values.OrderBy(t => t.File, StringComparer.OrdinalIgnoreCase)], [.. missing], [.. notApplied]);
+            [.. textures.Values.OrderBy(t => t.File, StringComparer.OrdinalIgnoreCase)], [.. missing], [.. notApplied], skybox);
         output.Write("visuals.json", JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true }));
         output.Write("textures.html", Encoding.UTF8.GetBytes(Gallery(report)));
         return report;
