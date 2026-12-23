@@ -32,7 +32,7 @@ public sealed record Vmt(string Shader, IReadOnlyDictionary<string, string> Para
         if (water) notes.Add("water: see-through colour, no waves or reflections");
         if (refract) notes.Add("glass: tinted, no distortion");
         if (IsSet("$additive")) notes.Add("additive: faked by making dark areas see-through");
-        if (SelfIllum) notes.Add("no glow, just the picture");
+        if (SelfIllum) notes.Add("glows, roughly: its bright areas are lit up by the studio script");
         if (Shader.Equals("unlitgeneric", StringComparison.OrdinalIgnoreCase)) notes.Add("unlit in css, roblox will light it");
         if (Shader.Equals("modulate", StringComparison.OrdinalIgnoreCase)) notes.Add("darkening effect not supported");
         if (Get("$basetexture2") != null) notes.Add("blend: only the first picture");

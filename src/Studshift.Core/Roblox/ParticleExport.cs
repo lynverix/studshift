@@ -40,7 +40,7 @@ public static class ParticleExport
     {
         var kind = entity.ClassName.ToLowerInvariant();
         if (kind is not ("func_dustmotes" or "func_dustcloud" or "func_smokevolume" or "func_precipitation"
-            or "env_smokestack" or "env_steam" or "env_fire" or "env_spark" or "info_particle_system")) return;
+            or "env_sprite" or "env_glow" or "env_smokestack" or "env_steam" or "env_fire" or "env_spark" or "info_particle_system")) return;
         var scale = transform.Scale;
         double N(string key, double fallback) =>
             double.TryParse(entity.Get(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : fallback;
@@ -93,7 +93,17 @@ public static class ParticleExport
         var at = transform.Point(new Vec3(origin[0], origin[1], origin[2]));
         var point = new Vec3(0.5, 0.5, 0.5);
 
-        if (kind is "env_smokestack" or "env_steam")
+        if (kind is "env_sprite" or "env_glow")
+        {
+            // A named sprite without spawnflag 1 starts switched off.
+            if (entity.Get("targetname") != null && ((int)N("spawnflags", 0) & 1) == 0) return;
+            // Sprite pictures are mostly 64 units wide before "scale".
+            var width = Math.Clamp(N("scale", 1), 0.1, 16) * 64 * scale;
+            var strength = N("renderamt", 255) is > 0 and var amount ? amount / 255 : 1;
+            Add(into, point, at, null, new RobloxParticles("halo", Rgb("rendercolor", (255, 255, 255)), 4, 1, 1, 0, 0, width, width,
+                Math.Clamp(strength * 0.6, 0.05, 1)));
+        }
+        else if (kind is "env_smokestack" or "env_steam")
         {
             if (N("InitialState", kind == "env_steam" ? 0 : 1) == 0) return;
             var steam = kind == "env_steam";
@@ -185,7 +195,7 @@ public static class ParticleExport
             _ => "smoke_main.dds",
         };
         var clear = 1 - p.Opacity;
-        var lit = p.Style is "fire" or "spark" or "glow";
+        var lit = p.Style is "fire" or "spark" or "glow" or "halo";
         var squash = p.Style == "rain" ? 2.0 : 0;
         return new()
         {

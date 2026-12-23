@@ -16,7 +16,7 @@ using Studshift.Core.Roblox;
 public sealed partial class App(Func<string[], Task<int>> run, string? home = null)
 {
     // Change the number to make every map build again. It is the last file a build writes.
-    private const string MaterialsFile = "materials-v11.json";
+    private const string MaterialsFile = "materials-v12.json";
     private readonly string _home = Path.GetFullPath(home ?? Environment.GetEnvironmentVariable("STUDSHIFT_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Studshift Maps"));
     private readonly string _token = System.Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -278,7 +278,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             sky = report.Sky,
             lighting = Read<RobloxLighting>("collision", "lighting.json"),
             materials = Read<List<MaterialNote>>("visuals", MaterialsFile) ?? [],
-            models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, seeThrough = m.Glass || m.AlphaMode != "OPAQUE", flagged = Flagged(m.Material) || Flagged(m.Model ?? "") })
+            models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, glow = m.Glow, seeThrough = m.Glass || m.AlphaMode != "OPAQUE", flagged = Flagged(m.Material) || Flagged(m.Model ?? "") })
                 .OrderByDescending(m => m.flagged).ThenByDescending(m => m.prop).ToList(),
             parts = (Read<List<SpecialPart>>("collision", "parts.json") ?? []).Select(p => new
             {

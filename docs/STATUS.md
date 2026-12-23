@@ -10,7 +10,7 @@ see-through texture.
 
 ## Desktop app (2026-12-22)
 Later the same day: 3D preview, part editing, renaming, VMT text and light sliders added (checked on surf_aircontrol).
-Glow and light baking are not built. Data folder is now `Documents\Studshift Maps`.
+Light baking is not built. Data folder is now `Documents\Studshift Maps`.
 `studshift.exe` with no arguments, or a .bsp dropped on it, opens a local page. Tried on
 surf_aircontrol up to the picture check; upload and Open Use from the page are untried.
 Data goes to `Documents\Studshift\<map>`. Known: four angled push triggers on surf_aircontrol are
@@ -86,3 +86,8 @@ No git commits. `out/` holds generated output.
 - Preview: animated particles on every tab with the 3D view except a single model; amount, size and colour are editable.
 - Checked on surf_nova in the preview (31 emitters). Not seen in Studio yet.
 - `STUDSHIFT_NO_BROWSER=1` starts the app without opening a browser.
+
+## Glow and camera
+- $selfillum and unlitgeneric meshes: the Studio script sets a SurfaceAppearance emissive mask (the picture itself, so bright areas glow) or Neon when untextured. Not tried in Studio; needs the script, so the .rbxl alone does not have it.
+- env_sprite and env_glow become a soft additive emitter ("halo") with its own strength and colour; these are in the .rbxl.
+- Preview camera: WASD, Q/E, Shift slower, scroll flies towards the pointer, right drag looks around, left and middle drag orbit.

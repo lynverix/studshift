@@ -202,6 +202,7 @@ function fill() {
   sliders();
   $('amount').value = data.edits.particleAmount ?? 1; amount();
   fillSprays();
+  glowing = new Set(data.models.filter(m => m.glow).map(m => m.name));
   fillParts(); fillModels(); fillMaterials(); fillLights();
   $('fields').replaceChildren(el('h2', { textContent: 'Part' }), el('p', { className: 'muted', textContent: 'click a part in the list to edit' }));
   $('modelFields').replaceChildren(el('h2', { textContent: 'Model' }), el('p', { className: 'muted', textContent: 'click a model to view or rename' }));
@@ -359,7 +360,7 @@ function pickSpray(part, button, edit, box) {
     return el('p', {}, label + ' ', out, el('input', { type: 'range', min: 0, max: Math.max(max, value), step: .1, value, ariaLabel: label,
       oninput: x => { edit[field] = +x.target.value; out.value = x.target.value; } }));
   };
-  box.replaceChildren(el('h2', { textContent: 'Particles: ' + e.style }), slider('Per second', 'rate', e.rate, 200), slider('Size', 'particleSize', 1, 4),
+  box.replaceChildren(el('h2', { textContent: 'Particles: ' + e.style }), e.style === 'halo' ? slider('Glow strength', 'brightness', 1, 3) : slider('Per second', 'rate', e.rate, 200), slider('Size', 'particleSize', 1, 4),
     el('p', {}, 'Colour ', el('input', { type: 'color', value: edit.color || hex(e.color), ariaLabel: 'Colour', oninput: x => edit.color = x.target.value })),
     el('p', { className: 'muted', textContent: 'rough preview. save and rebuild to put changes in the map' }),
     el('button', { textContent: 'Reset to default', onclick: () => { delete data.edits.parts[part.key]; pickPart(part, button); } }));
@@ -409,20 +410,20 @@ for (const [type, source] of [
     layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; uniform mat4 view, model; out vec2 t; out float shade; out vec3 w, normal;
     void main(){ t=uv; shade=.65+.35*abs(dot(normalize(mat3(model)*n+vec3(1e-6)),normalize(vec3(.4,1.,.25)))); w=(model*vec4(p,1.)).xyz; normal=mat3(model)*n; gl_PointSize=7.; gl_Position=view*model*vec4(p,1.); }`],
   [gl.FRAGMENT_SHADER, `#version 300 es
-    precision highp float; in vec2 t; in float shade; in vec3 w, normal; uniform sampler2D image; uniform vec4 tint; uniform float cut; uniform int count; uniform vec4 lampAt[64]; uniform vec3 lampColour[64]; uniform vec4 lampAim[64]; uniform vec3 ambient, skyUp, skyDown, sunColour, sunAt; out vec4 o;
+    precision highp float; in vec2 t; in float shade; in vec3 w, normal; uniform sampler2D image; uniform vec4 tint; uniform float cut; uniform int count; uniform vec4 lampAt[64]; uniform vec3 lampColour[64]; uniform vec4 lampAim[64]; uniform vec3 ambient, skyUp, skyDown, sunColour, sunAt; uniform int glow; out vec4 o;
     void main(){ vec4 c=texture(image,t); if(cut>0.&&c.a<cut) discard; vec3 n=normalize(normal+vec3(1e-6)); if(!gl_FrontFacing) n=-n;
       vec3 light=ambient+mix(skyDown,skyUp,n.y*.5+.5)+sunColour*max(dot(n,sunAt),0.);
       for(int i=0;i<count;i++){ vec3 d=lampAt[i].xyz-w; float far=length(d), q=far/max(lampAt[i].w,.001), f=clamp(1.-q*q,0.,1.); if(dot(-d/max(far,.001),lampAim[i].xyz)<lampAim[i].w) continue; light+=lampColour[i]*f*max(dot(n,d/max(far,.001)),0.); }
-      vec3 base=c.rgb*tint.rgb; o=vec4(count<0?base*shade:pow(pow(base,vec3(2.2))*light,vec3(1./2.2)), tint.a*(cut>0.?c.a:1.)); }`]]) {
+      vec3 base=c.rgb*tint.rgb; o=vec4(glow==1?base*1.2:count<0?base*shade:pow(pow(base,vec3(2.2))*light,vec3(1./2.2)), tint.a*(cut>0.?c.a:1.)); }`]]) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader);
 }
 gl.linkProgram(program); gl.useProgram(program);
-const uniform = Object.fromEntries(['view', 'model', 'tint', 'cut', 'count', 'lampAt', 'lampColour', 'lampAim', 'ambient', 'skyUp', 'skyDown', 'sunColour', 'sunAt'].map(n => [n, gl.getUniformLocation(program, n)]));
+const uniform = Object.fromEntries(['view', 'model', 'tint', 'cut', 'count', 'lampAt', 'lampColour', 'lampAim', 'ambient', 'skyUp', 'skyDown', 'sunColour', 'sunAt', 'glow'].map(n => [n, gl.getUniformLocation(program, n)]));
 const identity = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
 
 // ---- particles: every one is worked out from the clock, so nothing is stored between frames.
-let sprays = [];
+let sprays = [], glowing = new Set();
 function fillSprays() {
   let budget = 20000;
   sprays = data.parts.filter(p => p.particles).map(p => {
@@ -437,7 +438,7 @@ function sprayVertices(now) {
   const out = [];
   for (const s of sprays) {
     const e = s.particles, edit = data.edits.parts[s.key] || {}, grow = edit.particleSize ?? 1;
-    const rate = (edit.rate ?? e.rate) * data.edits.particleAmount, shown = Math.min(s.random.length / 8, Math.ceil(rate * (e.lifeMin + e.lifeMax) / 2));
+    const halo = e.style === 'halo', rate = halo ? e.rate : (edit.rate ?? e.rate) * data.edits.particleAmount, shown = Math.min(s.random.length / 8, Math.ceil(rate * (e.lifeMin + e.lifeMax) / 2));
     const colour = [1, 3, 5].map(i => parseInt((edit.color || hex(e.color)).slice(i, i + 2), 16) / 255);
     // Rain and snow leave the bottom face, steam the front one, everything else the top.
     const falls = ['rain', 'snow', 'ash'].includes(e.style), axis = e.style === 'steam' ? s.z : s.y;
@@ -451,7 +452,7 @@ function sprayVertices(now) {
       const length = Math.hypot(...way) || 1;
       for (let a = 0; a < 3; a++)
         out.push(s.corners[0][a] + s.x[a] * r[k + 3] + s.y[a] * r[k + 4] + s.z[a] * r[k + 5] + way[a] / length * speed * age + (a === 1 ? e.fall * age * age / 2 : 0));
-      const alpha = e.opacity * Math.min(1, t / .15, (1 - t) / .2);
+      const alpha = halo ? Math.min(1, e.opacity * (edit.brightness ?? 1)) * .5 : e.opacity * Math.min(1, t / .15, (1 - t) / .2);
       out.push((e.startSize + (e.endSize - e.startSize) * t) * grow, ...colour, alpha);
     }
   }
@@ -487,7 +488,7 @@ function drawSprays(matrix, height) {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches, now = still ? 0 : performance.now() / 1000, all = sprays;
   // Rain is drawn as streaks, fire and sparks add light, the rest are soft dots.
   for (const [streak, glows] of [[0, false], [1, false], [0, true]]) {
-    sprays = all.filter(s => (s.particles.style === 'rain') === !!streak && ['fire', 'spark', 'glow'].includes(s.particles.style) === glows);
+    sprays = all.filter(s => (s.particles.style === 'rain') === !!streak && ['fire', 'spark', 'glow', 'halo'].includes(s.particles.style) === glows);
     const vertices = sprayVertices(now);
     gl.blendFunc(gl.SRC_ALPHA, glows ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform1i(sprayUniform.streak, streak);
@@ -553,15 +554,15 @@ async function load3d() {
   });
   centre = low.map((v, i) => (v + high[i]) / 2);
   radius = Math.max(...high.map((v, i) => v - low[i])) / 2;
-  frame = [centre, radius];
-  $('viewing').textContent = 'Drag to turn, scroll to zoom.';
+  frame = [[...centre], radius]; moved = false;
+  $('viewing').textContent = 'WASD to move, Q and E down and up, drag to turn, right drag to look, scroll to zoom.';
 }
 
 // One mesh by itself is drawn where it was built, without the copies placed around the map.
 function show(name) {
-  only = name; marks = null; zoom = 1; focus = 0;
+  only = name; marks = null; zoom = 1; focus = 0; moved = false;
   const m = meshes.find(x => x.name === name);
-  frame = m ? [m.box.min.map((v, i) => (v + m.box.max[i]) / 2), Math.max(...m.box.max.map((v, i) => v - m.box.min[i])) * .8 || 1] : [centre, radius];
+  frame = m ? [m.box.min.map((v, i) => (v + m.box.max[i]) / 2), Math.max(...m.box.max.map((v, i) => v - m.box.min[i])) * .8 || 1] : [[...centre], radius];
   $('viewing').textContent = name ? 'Showing ' + name : 'Showing the whole map.';
 }
 
@@ -582,7 +583,7 @@ function highlight(corners, least = 0, outline = false) {
   const middle = corners[0].map((v, i) => (v + corners[7][i]) / 2);
   const span = Math.max(...[0, 1, 2].map(i => Math.max(...corners.map(c => c[i])) - Math.min(...corners.map(c => c[i]))));
   focus = Math.max(span, least, 8);
-  frame = [middle, focus]; zoom = 1;
+  frame = [middle, focus]; zoom = 1; moved = false;
 }
 
 function draw() {
@@ -590,7 +591,8 @@ function draw() {
   if ($('stage').hidden || !meshes.length) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  if (!drag && !canvas.matches(':hover') && !matchMedia('(prefers-reduced-motion: reduce)').matches) yaw += .002;
+  fly();
+  if (!moved && !drag && !canvas.matches(':hover') && !matchMedia('(prefers-reduced-motion: reduce)').matches) yaw += .002;
   const [target, size] = frame, distance = size * 2.2 * zoom, near = focus ? Math.max(distance - focus * 1.5, distance * .05) : Math.max(distance / 500, .05), far = distance + radius * 8;
   const back = [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
   const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
@@ -627,6 +629,7 @@ function draw() {
       gl.bindTexture(gl.TEXTURE_2D, m.texture);
       gl.uniform4fv(uniform.tint, m.colour);
       gl.uniform1f(uniform.cut, m.cut);
+      gl.uniform1i(uniform.glow, glowing.has(m.name) ? 1 : 0);
       (only ? [identity] : m.at).forEach((x, i) => {
         const near = lighting && m.lit?.[i];
         if (near) {
@@ -638,6 +641,7 @@ function draw() {
     }
   }
   gl.uniform1i(uniform.count, -1);
+  gl.uniform1i(uniform.glow, 0);
   if (lighting && lamps.length) {
     // Dots are drawn over everything, so each one that shows can be clicked.
     gl.disable(gl.DEPTH_TEST);
@@ -689,17 +693,59 @@ function lampAtPoint(x, y) {
   return found;
 }
 // Left or middle drag turns the map. Only a press and release in place picks a light.
-canvas.onpointerdown = e => { e.preventDefault(); drag = { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY, click: e.button === 0 }; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointerdown = e => { e.preventDefault(); drag = { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY, click: e.button === 0, look: e.button === 2 }; canvas.setPointerCapture(e.pointerId); };
 canvas.onpointerup = e => { if (drag?.click) pickLight(lampAtPoint(e.clientX, e.clientY)); drag = null; };
 canvas.onpointercancel = () => drag = null;
-canvas.onmousedown = canvas.onauxclick = e => e.preventDefault();
+canvas.onmousedown = canvas.onauxclick = canvas.oncontextmenu = e => e.preventDefault();
 canvas.onpointermove = e => {
   if (!drag) return void (canvas.style.cursor = lampAtPoint(e.clientX, e.clientY) < 0 ? 'grab' : 'pointer');
   if (drag.click && Math.hypot(e.clientX - drag.fromX, e.clientY - drag.fromY) < 5) return;
   drag.click = false;
+  const stood = drag.look && eyeAt();
   yaw -= (e.clientX - drag.x) * .006; pitch = Math.max(-1.5, Math.min(1.5, pitch + (e.clientY - drag.y) * .006)); drag.x = e.clientX; drag.y = e.clientY;
+  // The right button looks around from where you stand; the others circle what you look at.
+  if (stood) standAt(stood, frame[1] * 2.2 * zoom);
 };
-canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(.03, Math.min(4, zoom * Math.exp(e.deltaY * .001))); }, { passive: false });
+const backward = () => [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
+const sideways = () => [Math.cos(yaw), 0, -Math.sin(yaw)];
+const eyeAt = () => backward().map((v, i) => frame[0][i] + v * frame[1] * 2.2 * zoom);
+// Puts the eye at a point, keeping the direction it faces.
+function standAt(eye, distance) {
+  frame = [backward().map((v, i) => eye[i] - v * distance), frame[1]];
+  zoom = distance / (frame[1] * 2.2);
+}
+
+// Scrolling flies towards whatever is under the pointer, and carries on past it.
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const box = canvas.getBoundingClientRect(), back = backward(), right = sideways();
+  const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+  const x = ((e.clientX - box.left) / box.width * 2 - 1) * box.width / box.height / 1.8, y = (1 - (e.clientY - box.top) / box.height * 2) / 1.8;
+  const distance = frame[1] * 2.2 * zoom, step = -Math.sign(e.deltaY) * Math.max(distance * .15, Math.min(radius * .02, frame[1]));
+  standAt(eyeAt().map((v, i) => v + (right[i] * x + up[i] * y - back[i]) * step), Math.max(distance - step, Math.min(8, frame[1])));
+  moved = true;
+}, { passive: false });
+
+// WASD moves, E and Q go up and down, Shift is slower.
+const held = new Set();
+let moved = false, ticked = performance.now();
+onkeydown = e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || $('stage').hidden || e.target.matches('input:not([type=range]):not([type=checkbox]), textarea, select')) return;
+  if (/^(Key[WASDQE]|Shift(Left|Right))$/.test(e.code)) held.add(e.code);
+};
+onkeyup = e => held.delete(e.code);
+onblur = () => held.clear();
+function fly() {
+  const now = performance.now(), seconds = Math.min(.05, (now - ticked) / 1000);
+  ticked = now;
+  const axis = (more, less) => held.has('Key' + more) - held.has('Key' + less);
+  const ahead = axis('W', 'S'), across = axis('D', 'A'), rise = axis('E', 'Q');
+  if (!ahead && !across && !rise) return;
+  const speed = Math.max(15, Math.min(radius * .15, frame[1] * 2.2 * zoom * .5)) * (held.has('ShiftLeft') || held.has('ShiftRight') ? .3 : 1) * seconds;
+  const back = backward(), right = sideways();
+  frame = [frame[0].map((v, i) => v + (right[i] * across - back[i] * ahead + (i === 1 ? rise : 0)) * speed), frame[1]];
+  moved = true; focus = 0;
+}
 draw();
 setTab('map');
 

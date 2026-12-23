@@ -57,7 +57,9 @@ public static class MapEdits
                         var grow = edit?.ParticleSize ?? 1;
                         node.Children[spray] = Copy(child, child.Name, child.Part, child.Velocity, child.CanCollide, null, particles with
                         {
-                            Rate = Math.Clamp((edit?.Rate ?? particles.Rate) * edits.ParticleAmount, 0, 500),
+                            // The amount slider leaves sprite glows alone; their own strength is what changes them.
+                            Rate = particles.Style == "halo" ? particles.Rate : Math.Clamp((edit?.Rate ?? particles.Rate) * edits.ParticleAmount, 0, 500),
+                            Opacity = particles.Style == "halo" ? Math.Clamp(particles.Opacity * (edit?.Brightness ?? 1), 0, 1) : particles.Opacity,
                             StartSize = particles.StartSize * grow, EndSize = particles.EndSize * grow,
                             Color = Rgb(edit?.Color) ?? particles.Color,
                         });

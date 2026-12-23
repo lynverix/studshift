@@ -44,6 +44,20 @@ public class ParticleExportTests
     }
 
     [Fact]
+    public void ASpriteBecomesAGlowTheAmountSliderLeavesAlone()
+    {
+        var map = new MapModel { Name = "m" };
+        map.Entities.Add(Entity(("classname", "env_sprite"), ("origin", "0 0 0"), ("rendercolor", "1 2 3"), ("scale", "2")));
+        var root = new RobloxInstance("Model", "m");
+        root.Children.Add(ParticleExport.Export(map, new CoordinateTransform(1.0 / 16)).Folder!);
+
+        MapEdits.Apply(root, 1.0 / 16, new Edits(ParticleAmount: 0));
+
+        var halo = root.Children[0].Children[0].Children[0].Particles!;
+        Assert.Equal(("halo", 4.0, 8.0, ((byte)1, (byte)2, (byte)3)), (halo.Style, halo.Rate, halo.StartSize, halo.Color));
+    }
+
+    [Fact]
     public void AmountAndColourCanBeEdited()
     {
         var root = Model();

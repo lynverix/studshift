@@ -87,8 +87,8 @@ public class MapUploadTests
 
         var script = MapUpload.Script("surf_x\"]", plan, ids);
         Assert.Contains("FindFirstChild(\"surf_x\\\"]\")", script);
-        Assert.Contains("[\"m_0\"] = {1,2,3,0,1,1,1,0,\"BLEND\",true,4,5,6,false},", script);
-        Assert.Contains("[\"m_2\"] = {1,2,3,100,1,1,1,0,\"OPAQUE\",false,4,5,6,false},", script);
+        Assert.Contains("[\"m_0\"] = {1,2,3,0,1,1,1,0,\"BLEND\",true,4,5,6,false,false},", script);
+        Assert.Contains("[\"m_2\"] = {1,2,3,100,1,1,1,0,\"OPAQUE\",false,4,5,6,false,false},", script);
         Assert.Contains("for _, id in { 101, 102 } do", script);
         Assert.Contains("missing == 0 and true", script);
         Assert.Contains("part.Size = size", script);

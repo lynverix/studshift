@@ -167,7 +167,7 @@ public static class MapUpload
                 if (m.Texture != null && image == 0 && !m.Glass) color = [0.64, 0.64, 0.65];
                 meshes.Append($"\t[{Quote(m.Name)}] = {{{string.Join(",", m.Center.Select(N))},{image},{string.Join(",", color.Select(N))},")
                     .Append($"{N(1 - m.Alpha)},{Quote(m.AlphaMode)},{(m.Glass ? "true" : "false")},{string.Join(",", m.Size.Select(N))},")
-                    .Append($"{(m.DoubleSided ? "true" : "false")}");
+                    .Append($"{(m.DoubleSided ? "true" : "false")},{(m.Glow ? "true" : "false")}");
                 if (m.Places is { } places)
                     meshes.Append(",{").AppendJoin(',', places.Select(p => "{" + string.Join(",", p.Select(N)) + "}")).Append('}');
                 meshes.Append("},\n");
@@ -204,7 +204,7 @@ public static class MapUpload
             local origin = reference.CFrame
             assert(not map:FindFirstChild("Visuals"), "Visuals already exists; delete that folder to run again")
 
-            -- name = {x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, props}
+            -- name = {x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, glow, props}
             -- A prop mesh is copied to each CFrame in props; x, y, z are only used without it.
             local meshes = {
             {{meshes}}}
@@ -225,7 +225,7 @@ public static class MapUpload
             		local m = part:IsA("MeshPart") and meshes[part.Name]
             		if not m then continue end
             		meshes[part.Name] = nil
-            		local x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, props = table.unpack(m)
+            		local x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, glow, props = table.unpack(m)
             		local color = Color3.new(r, g, b)
             		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
             		-- Roblox may rescale meshes on upload, so the size is set as well as the position.
@@ -239,18 +239,27 @@ public static class MapUpload
             			part.Color = color
             			part.Transparency = 0.6
             		elseif not texture then
+            			if glow then part.Material = Enum.Material.Neon end
             			part.Color = color
-            		elseif alphaMode == "OPAQUE" and color == Color3.new(1, 1, 1) then
+            		elseif alphaMode == "OPAQUE" and color == Color3.new(1, 1, 1) and not glow then
             			part.TextureID = texture
             		else
             			-- A SurfaceAppearance is what makes see-through and tinted textures work.
             			local ok, problem = pcall(function()
-            				local key = table.concat({ texture, alphaMode, color:ToHex() }, " ")
+            				local key = table.concat({ texture, alphaMode, color:ToHex(), tostring(glow) }, " ")
             				if not surfaces[key] then
             					local surface = Instance.new("SurfaceAppearance")
             					surface.ColorMap = texture
             					surface.AlphaMode = if alphaMode == "OPAQUE" then Enum.AlphaMode.Overlay else Enum.AlphaMode.Transparency
             					surface.Color = color
+            					if glow then
+            						-- The picture is its own mask: bright areas glow. Only Studio may set it.
+            						local lit, why = pcall(function()
+            							surface.EmissiveMaskContent = Content.fromUri(texture)
+            							surface.EmissiveStrength = 1
+            						end)
+            						if not lit then warn(part.Name, "could not be made to glow:", why) end
+            					end
             					surfaces[key] = surface
             				end
             				surfaces[key]:Clone().Parent = part

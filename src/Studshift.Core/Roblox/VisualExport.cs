@@ -12,7 +12,7 @@ namespace Studshift.Core.Roblox;
 public sealed record VisualMesh(
     string Name, string Material, int Triangles, double[] Center, double[] Size,
     string? Texture = null, string AlphaMode = "OPAQUE", double[]? Color = null, double Alpha = 1, bool Glass = false,
-    bool DoubleSided = false, List<double[]>? Places = null, string? Model = null);
+    bool DoubleSided = false, List<double[]>? Places = null, string? Model = null, bool Glow = false);
 
 public sealed record VisualTexture(string File, string Source, bool Replaced, List<string> Materials, int Surfaces);
 
@@ -30,7 +30,7 @@ public static class VisualExport
     private const int MaxTextureSize = 1024;
     private const double CellStuds = 1024;
 
-    private sealed record Look(string? Texture, string AlphaMode, double[] Color, bool Glass = false, bool DoubleSided = false);
+    private sealed record Look(string? Texture, string AlphaMode, double[] Color, bool Glass = false, bool DoubleSided = false, bool Glow = false);
 
     private sealed class Chunk(string material, Look look)
     {
@@ -127,7 +127,6 @@ public static class VisualExport
             {
                 var asset = assets.TryRead($"materials/{face.Material}.vmt") ?? throw new FileNotFoundException();
                 var vmt = Vmt.Parse(Text(asset), p => assets.TryRead(p) is { } a ? Text(a) : null);
-                if (vmt.SelfIllum) notApplied.Add($"{face.Material}: $selfillum (glow)");
                 if (vmt.IsSet("$additive")) notApplied.Add($"{face.Material}: $additive (dark areas made see-through)");
                 var opacity = double.TryParse(vmt.Get("$alpha"), System.Globalization.CultureInfo.InvariantCulture, out var a0) ? Unit(a0) : 1;
                 var color = Triple(vmt.Get("$color")) ?? [1, 1, 1];
@@ -155,7 +154,9 @@ public static class VisualExport
                             if (vtf.Frames > 1) notApplied.Add($"{face.Material}: animation (first frame only)");
                         }
                         record.Materials.Add(face.Material);
-                        return new Look(file, mode, [.. color, opacity], DoubleSided: vmt.IsSet("$nocull"));
+                        return new Look(file, mode, [.. color, opacity], DoubleSided: vmt.IsSet("$nocull"),
+                            // CS:S shows unlit materials at full brightness, so they glow too.
+                            Glow: vmt.SelfIllum || vmt.Shader.Equals("unlitgeneric", StringComparison.OrdinalIgnoreCase));
                     }
                     missing.Add(path);
                 }
@@ -391,7 +392,7 @@ public static class VisualExport
                 [.. low.Select((v, i) => high[i] - v)],
                 look.Texture, look.AlphaMode,
                 // Untextured colours are linear for glTF; Roblox wants display values.
-                [.. look.Color.Take(3).Select(c => look.Texture is null ? Math.Pow(c, 1 / 2.2) : c)], look.Color[3], look.Glass, look.DoubleSided, places, chunk.Model));
+                [.. look.Color.Take(3).Select(c => look.Texture is null ? Math.Pow(c, 1 / 2.2) : c)], look.Color[3], look.Glass, look.DoubleSided, places, chunk.Model, look.Glow));
         }
 
         if (result.Count == 0) return result;
