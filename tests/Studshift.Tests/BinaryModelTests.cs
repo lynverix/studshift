@@ -58,4 +58,27 @@ public class BinaryModelTests
         Assert.Equal([4, 2, 3, 1], parents[17..21]);
         Assert.Equal([2, 0, 1, 1], parents[33..37]);
     }
+
+    [Fact]
+    public void APlaceHoldsTheModelInTheWorkspaceService()
+    {
+        using var stream = new MemoryStream();
+        RobloxBinaryWriter.WritePlace(stream, new RobloxInstance("Model", "m"));
+        var bytes = stream.ToArray();
+
+        var at = bytes.AsSpan().IndexOf("Workspace"u8);
+        // Service flag, one instance, its referent, its marker.
+        Assert.Equal(1, bytes[at + 9]);
+        Assert.Equal(1, BitConverter.ToInt32(bytes, at + 10));
+        Assert.Equal(1, bytes[at + 18]);
+    }
+
+    [Fact]
+    public void ThePluginOnlyActsOnItsOwnMap()
+    {
+        var text = System.Text.Encoding.UTF8.GetString(MapUpload.Plugin("surf_x", "print('ran')"));
+
+        Assert.Contains("workspace:FindFirstChild(\"surf_x\")", System.Net.WebUtility.HtmlDecode(text));
+        Assert.Contains("IsRunning", text);
+    }
 }

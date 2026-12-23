@@ -74,3 +74,8 @@ No git commits. `out/` holds generated output.
 
 ## Angled boosters
 - Boxed triggers are now tilted to the brush: surf_aircontrol max protrusion 40.8 -> 0.55 studs. Not played in game yet.
+
+## Place files and automatic Studio script
+- Builds also write .rbxl. "Open in Studio" opens a fresh copy from the map folder places/.
+- Optional: a local Studio plugin runs finish.lua when the place opens. Not yet tried in Studio, nor is opening the .rbxl.
+- InsertService:LoadAsset needs the model owned by the signed-in account: with an alt key, run the script signed into the alt.

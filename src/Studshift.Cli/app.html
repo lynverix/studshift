@@ -133,7 +133,9 @@
     </section>
     <section class="page" data-for="export">
       <p id="review" class="muted">tick "i checked every ticked picture" in textures and vmts first</p>
-      <p><button class="main" id="upload">Upload</button> <button id="script" disabled>Copy Studio script</button> <button id="openuse">Make Open Use</button></p>
+      <p><button class="main" id="upload">Upload</button> <button id="place">Open in Studio</button> <button id="script" disabled>Copy Studio script</button> <button id="openuse">Make Open Use</button></p>
+      <p><label><input type="checkbox" id="auto"> run the studio script for me</label></p>
+      <p class="muted">ticked: adds a small studio plugin. upload, open in studio, wait, save the place, then make open use. restart studio if it was already open. using an alt's key? sign studio into the alt first.</p>
       <p class="muted">upload, drop the .rbxm (collision folder) into studio, run the script in the command bar. open use can't be undone</p>
       <p id="noKey" hidden>set STUDSHIFT_ROBLOX_API_KEY to upload</p>
       <h2>What did not carry over</h2><pre id="coverage"></pre>
@@ -161,6 +163,8 @@ const scaleValue = () => encodeURIComponent($('scale').value);
 
 async function render(s) {
   state = s;
+  $('auto').checked = s.auto;
+  $('place').disabled = s.busy || !s.built;
   document.querySelector('footer').classList.remove('down');
   $('fileName').textContent = s.map ? s.map + '.bsp' : 'No map open';
   const list = JSON.stringify([s.maps, s.map]);
@@ -605,6 +609,8 @@ ondragover = e => e.preventDefault();
 ondrop = e => { e.preventDefault(); add(e.dataTransfer.files[0]); };
 $('maps').onchange = e => e.target.value && act('/select?name=' + encodeURIComponent(e.target.value));
 $('build').onclick = () => act('/build?scale=' + scaleValue());
+$('auto').onchange = e => act('/auto?on=' + (e.target.checked ? 1 : 0));
+$('place').onclick = () => act('/place');
 $('folder').onclick = () => act('/folder');
 const save = () => call('/save', JSON.stringify({ edits: data.edits, names: data.names }));
 $('save').onclick = async () => { try { await save(); await act('/build?scale=' + scaleValue()); } catch (e) { say('error: ' + e.message); } };

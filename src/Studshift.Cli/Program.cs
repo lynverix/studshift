@@ -452,7 +452,13 @@ async Task<int> Convert(Arguments cli, string input)
         if (report.Exported > 0)
         {
             var bytes = new MemoryStream();
-            if (extension == ".rbxm") RobloxBinaryWriter.Write(bytes, root);
+            if (extension == ".rbxm")
+            {
+                using var place = new MemoryStream();
+                RobloxBinaryWriter.WritePlace(place, root);
+                target.Write(target.FreeName($"{root.Name}{Suffix(label)}.rbxl"), place.ToArray());
+                RobloxBinaryWriter.Write(bytes, root);
+            }
             else RobloxModelWriter.Write(bytes, root);
             target.Write(modelName, bytes.ToArray());
         }

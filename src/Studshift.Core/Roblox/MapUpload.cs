@@ -125,6 +125,28 @@ public static class MapUpload
             .Select(t => long.TryParse(t, out var id) ? id : 0).Where(id => id > 0).Distinct()];
     }
 
+    /// <summary>
+    /// A local Studio plugin (.rbxmx) that runs <paramref name="script"/> when a place holding the map is
+    /// opened and has no visuals yet. It stays quiet in every other place and while the game is running.
+    /// </summary>
+    public static byte[] Plugin(string mapName, string script)
+    {
+        var name = new string([.. mapName.Where(c => c >= ' ' && c != '"' && c != '\\')]);
+        var source = $"""
+            -- Written by Studshift. Delete this file, or untick the box in Studshift, to remove it.
+            if game:GetService("RunService"):IsRunning() then return end
+            task.wait(3)
+            local found = workspace:FindFirstChild("{name}")
+            if not (found and found:FindFirstChild("StudshiftOrigin") and not found:FindFirstChild("Visuals")) then return end
+            print("Studshift: adding textures and models to {name}. Save the place when it finishes.")
+
+            {script}
+            """;
+        using var bytes = new MemoryStream();
+        RobloxModelWriter.Write(bytes, new RobloxInstance("Script", "Studshift") { Source = source });
+        return bytes.ToArray();
+    }
+
     public static string Script(string mapName, UploadPlan plan, IReadOnlyDictionary<string, long> ids)
     {
         static string N(double v) => Math.Round(v, 4).ToString(CultureInfo.InvariantCulture);

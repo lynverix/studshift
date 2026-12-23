@@ -40,7 +40,17 @@ public static class RobloxBinaryWriter
         new("Face", Type.Enum, i => i.Light?.Angle is null ? null : 5u),
     ];
 
-    public static void Write(Stream stream, RobloxInstance root)
+    public static void Write(Stream stream, RobloxInstance root) => Write(stream, [root], services: false);
+
+    /// <summary>Writes a place file (.rbxl) with the model in Workspace.</summary>
+    public static void WritePlace(Stream stream, RobloxInstance model)
+    {
+        var workspace = new RobloxInstance("Workspace", "Workspace");
+        workspace.Children.Add(model);
+        Write(stream, [workspace], services: true);
+    }
+
+    private static void Write(Stream stream, RobloxInstance[] roots, bool services)
     {
         // Referents are positions in this list; parents come before their children.
         var instances = new List<RobloxInstance>();
@@ -54,7 +64,7 @@ public static class RobloxBinaryWriter
             foreach (var child in instance.Children) Add(child, referent);
             childrenFirst.Add(referent);
         }
-        Add(root, -1);
+        foreach (var root in roots) Add(root, -1);
         var classes = Enumerable.Range(0, instances.Count).GroupBy(i => instances[i].ClassName, StringComparer.Ordinal).ToList();
 
         var file = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
@@ -70,9 +80,11 @@ public static class RobloxBinaryWriter
             {
                 data.Write(id);
                 String(data, Utf8(classes[id].Key));
-                data.Write((byte)0);
+                var service = services && classes[id].All(i => parents[i] == -1);
+                data.Write(service);
                 data.Write(classes[id].Count());
                 Referents(data, [.. classes[id]]);
+                if (service) foreach (var _ in classes[id]) data.Write((byte)1);
             });
 
         for (var id = 0; id < classes.Count; id++)

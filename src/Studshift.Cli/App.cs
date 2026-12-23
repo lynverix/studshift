@@ -26,8 +26,12 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     private string BspFile => Folder("input", _map + ".bsp");
     private string VisualFolder => Folder("visuals");
     private string Cache => Path.Combine(_home, "cache", "uploads.json");
+    private string AutoMarker => Path.Combine(_home, "autorun");
+    private static string PluginFolder => Environment.GetEnvironmentVariable("STUDSHIFT_PLUGINS")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "Plugins");
+    private string PluginFile => Path.Combine(PluginFolder, $"Studshift_{_map}.rbxmx");
     private bool Built => _map != null && File.Exists(Folder("visuals", "visuals.json")) && File.Exists(Folder("collision", _map + ".rbxm"))
-        && File.Exists(Folder("visuals", "materials-v8.json"))
+        && File.Exists(Folder("visuals", "materials-v9.json"))
         && File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")) >= File.GetLastWriteTimeUtc(BspFile);
 
     public async Task<int> Serve(string? map, CancellationToken cancel, bool browser = true, Action<string>? started = null)
@@ -139,11 +143,37 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 var skip = await JsonSerializer.DeserializeAsync<string[]>(request.InputStream) ?? [];
                 var output = OutputDirectory.Open(Folder("upload"), overwrite: true);
                 var file = output.Write("skip.txt", Encoding.UTF8.GetBytes(string.Join('\n', skip)));
-                Start(() => run(["upload", "--visuals", VisualFolder, "--output", output.Root, "--cache", Cache, "--skip-file", file,
-                    .. File.Exists(Folder("upload", "names.json")) ? ["--names", Folder("upload", "names.json")] : Array.Empty<string>(), "--all"]));
+                Start(async () =>
+                {
+                    var code = await run(["upload", "--visuals", VisualFolder, "--output", output.Root, "--cache", Cache, "--skip-file", file,
+                    .. File.Exists(Folder("upload", "names.json")) ? ["--names", Folder("upload", "names.json")] : Array.Empty<string>(), "--all"]);
+                    if (code == 0 && File.Exists(AutoMarker)) InstallPlugin();
+                    return code;
+                });
                 break;
             case "/openuse" when Built:
                 Start(OpenUse);
+                break;
+            case "/auto":
+                if (query["on"] == "1")
+                {
+                    Directory.CreateDirectory(_home);
+                    File.WriteAllText(AutoMarker, "");
+                    InstallPlugin();
+                }
+                else
+                {
+                    File.Delete(AutoMarker);
+                    // Only the plugins Studshift wrote.
+                    if (Directory.Exists(PluginFolder))
+                        foreach (var plugin in Directory.GetFiles(PluginFolder, "Studshift_*.rbxmx")) File.Delete(plugin);
+                }
+                break;
+            case "/place" when Built && File.Exists(Folder("collision", _map + ".rbxl")):
+                // A fresh copy each time, so a place saved from Studio is never written over.
+                var places = OutputDirectory.Open(Folder("places"), overwrite: true);
+                var copy = places.Write(places.FreeName(_map + ".rbxl"), File.ReadAllBytes(Folder("collision", _map + ".rbxl")));
+                Process.Start(new ProcessStartInfo(copy) { UseShellExecute = true });
                 break;
             case "/folder" when _map != null:
                 Process.Start(new ProcessStartInfo(Folder()) { UseShellExecute = true });
@@ -153,6 +183,14 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 return;
         }
         Json(context, State());
+    }
+
+    private void InstallPlugin()
+    {
+        if (!Built || !File.Exists(Folder("upload", "finish.lua"))) return;
+        Directory.CreateDirectory(PluginFolder);
+        File.WriteAllBytes(PluginFile, MapUpload.Plugin(_map!, File.ReadAllText(Folder("upload", "finish.lua")) + Renames()));
+        Console.WriteLine("studio will run the script when you open the place");
     }
 
     // Appended to finish.lua, where "folder" holds the placed meshes.
@@ -185,6 +223,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             hasKey,
             version = built ? File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")).Ticks.ToString() : "",
             script = built && File.Exists(Folder("upload", "finish.lua")),
+            auto = File.Exists(AutoMarker),
             coverage,
         };
     }
