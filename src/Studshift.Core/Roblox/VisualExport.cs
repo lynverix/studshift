@@ -12,7 +12,7 @@ namespace Studshift.Core.Roblox;
 public sealed record VisualMesh(
     string Name, string Material, int Triangles, double[] Center, double[] Size,
     string? Texture = null, string AlphaMode = "OPAQUE", double[]? Color = null, double Alpha = 1, bool Glass = false,
-    bool DoubleSided = false, List<double[]>? Places = null);
+    bool DoubleSided = false, List<double[]>? Places = null, string? Model = null);
 
 public sealed record VisualTexture(string File, string Source, bool Replaced, List<string> Materials, int Surfaces);
 
@@ -42,6 +42,7 @@ public static class VisualExport
         public List<int> Indices { get; } = [];
         /// <summary>Where a prop mesh stands; null for map surfaces, whose positions are already final.</summary>
         public IReadOnlyList<BspProp>? Places { get; init; }
+        public string? Model { get; init; }
     }
 
     public static VisualReport Export(
@@ -88,7 +89,7 @@ public static class VisualExport
                 ? (face.Material.ToLowerInvariant(), Cell(center.X), Cell(center.Y), Cell(center.Z))
                 : ($"{prop.Name}|{props!.TakeWhile(p => p != prop).Count()}|{face.Material}", 0L, 0L, 0L);
             if (!open.TryGetValue(key, out var chunk) || chunk.Indices.Count / 3 + triangles.Count > MaxTriangles)
-                chunks.Add(open[key] = chunk = new Chunk(face.Material, look) { Places = prop?.Places });
+                chunks.Add(open[key] = chunk = new Chunk(face.Material, look) { Places = prop?.Places, Model = prop?.Name });
 
             // Whole repeats are dropped so tiled coordinates stay small.
             var (du, dv) = (Math.Floor(face.Uvs.Min(t => t.U)), Math.Floor(face.Uvs.Min(t => t.V)));
@@ -390,7 +391,7 @@ public static class VisualExport
                 [.. low.Select((v, i) => high[i] - v)],
                 look.Texture, look.AlphaMode,
                 // Untextured colours are linear for glTF; Roblox wants display values.
-                [.. look.Color.Take(3).Select(c => look.Texture is null ? Math.Pow(c, 1 / 2.2) : c)], look.Color[3], look.Glass, look.DoubleSided, places));
+                [.. look.Color.Take(3).Select(c => look.Texture is null ? Math.Pow(c, 1 / 2.2) : c)], look.Color[3], look.Glass, look.DoubleSided, places, chunk.Model));
         }
 
         if (result.Count == 0) return result;

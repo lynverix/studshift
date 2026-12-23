@@ -45,4 +45,12 @@ public class MapEditsTests
     [InlineData("UnlitGeneric { $basetexture a $additive 1 }", 2)]
     public void OnlyUnusualMaterialsHaveNotes(string text, int notes) =>
         Assert.Equal(notes, Studshift.Core.Formats.Vmt.Parse(text).Notes(text, p => p == "materials/a.vtf").Count);
+
+    [Fact]
+    public void ALightKeepsItsColourInThePartList()
+    {
+        var part = new SpecialPart("k", "Light", [0, 0, 0], [1, 1, 1], null, false, [], new RobloxLight((200, 100, 50), 1, 10));
+        var text = System.Text.Json.JsonSerializer.Serialize(part, MapEdits.Json);
+        Assert.Equal(part.Light, System.Text.Json.JsonSerializer.Deserialize<SpecialPart>(text, MapEdits.Json)!.Light);
+    }
 }

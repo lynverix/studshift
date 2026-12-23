@@ -63,3 +63,7 @@ No git commits. `out/` holds generated output.
 - Not reproduced: glow, texture blending, animation, scrolling, modulate, reflections, distortion.
 - The title font loads from Google Fonts and falls back to a Windows font offline.
 - 154 tests pass, 2 skipped. Checked in the browser on surf_aircontrol; edits and upload not exercised there.
+
+## App: black theme, floating editor, light clicking
+- Lights render per mesh (64 per mesh, spot cones, no shadows, no baking). Click a dot to edit; drag or middle-drag turns.
+- Fixed: light colours were lost in parts.json. 155 tests pass, 2 skipped.

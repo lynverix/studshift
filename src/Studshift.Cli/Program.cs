@@ -445,7 +445,7 @@ async Task<int> Convert(Arguments cli, string input)
             Console.WriteLine($"Lights: {lamps} map lights -> {lights?.Children.Count ?? 0} Roblox lights");
         }
         var special = MapEdits.Apply(root, scale, edits);
-        target.Write($"parts{Suffix(label)}.json", JsonSerializer.SerializeToUtf8Bytes(special, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        target.Write($"parts{Suffix(label)}.json", JsonSerializer.SerializeToUtf8Bytes(special, MapEdits.Json));
         var modelName = name + Suffix(label) + extension;
         if (report.Exported > 0)
         {

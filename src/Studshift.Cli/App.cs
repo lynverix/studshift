@@ -27,7 +27,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     private string VisualFolder => Folder("visuals");
     private string Cache => Path.Combine(_home, "cache", "uploads.json");
     private bool Built => _map != null && File.Exists(Folder("visuals", "visuals.json")) && File.Exists(Folder("collision", _map + ".rbxm"))
-        && File.Exists(Folder("visuals", "materials-v2.json"))
+        && File.Exists(Folder("visuals", "materials-v4.json"))
         && File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")) >= File.GetLastWriteTimeUtc(BspFile);
 
     public async Task<int> Serve(string? map, CancellationToken cancel, bool browser = true, Action<string>? started = null)
@@ -211,14 +211,14 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         lock (_log) _log.Clear();
     }
 
-    [GeneratedRegex("sex|nude|naked|porn|hentai|saddam|hitler|nazi|swastika|weed|drug|blood|gore|beer|vodka|discord|youtube|www|http|logo|madison|hic[ _]", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("sex|nude|naked|porn|hentai|saddam|hitler|nazi|swastika|weed|drug|blood|gore|beer|vodka|discord|youtube|www|http|logo|madison|hic[ _]|fuck|shit|dick|penis|boob|tits|ahegao|rape|kys|nigg|fag", RegexOptions.IgnoreCase)]
     private static partial Regex Suspect();
 
     /// <summary>A name worth a second look before it reaches Roblox. It says nothing about what a picture shows.</summary>
     private static bool Flagged(string name) => NameFilter.Clean(name) != name || Suspect().IsMatch(name);
 
     private T? Read<T>(params string[] parts) where T : class => File.Exists(Folder(parts))
-        ? JsonSerializer.Deserialize<T>(File.ReadAllText(Folder(parts)), new JsonSerializerOptions(JsonSerializerDefaults.Web)) : null;
+        ? JsonSerializer.Deserialize<T>(File.ReadAllText(Folder(parts)), MapEdits.Json) : null;
 
     private object Data()
     {
@@ -228,19 +228,19 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             .Concat(report.Sky?.Values.ToArray() ?? []).Distinct(StringComparer.OrdinalIgnoreCase);
         var pictures = files.Select(file =>
         {
-            var materials = report.Meshes.Where(m => m.Texture == file).Select(m => m.Material);
+            var materials = report.Meshes.Where(m => m.Texture == file).SelectMany(m => new[] { m.Material, m.Model ?? "" });
             return new { file, flagged = Flagged(file) || materials.Any(Flagged) };
         }).OrderByDescending(p => p.flagged).ThenBy(p => p.file, StringComparer.OrdinalIgnoreCase).ToList();
         return new
         {
             pictures,
-            materials = Read<List<MaterialNote>>("visuals", "materials-v2.json") ?? [],
-            models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, seeThrough = m.Glass || m.AlphaMode != "OPAQUE", flagged = Flagged(m.Material) })
+            materials = Read<List<MaterialNote>>("visuals", "materials-v4.json") ?? [],
+            models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, seeThrough = m.Glass || m.AlphaMode != "OPAQUE", flagged = Flagged(m.Material) || Flagged(m.Model ?? "") })
                 .OrderByDescending(m => m.flagged).ThenByDescending(m => m.prop).ToList(),
             parts = (Read<List<SpecialPart>>("collision", "parts.json") ?? []).Select(p => new
             {
                 p.Key, p.Name, p.Position, p.Size, p.Velocity, p.CanCollide, p.Corners,
-                light = p.Light is { } l ? new { l.Brightness, l.Range, color = new int[] { l.Color.R, l.Color.G, l.Color.B } } : null,
+                light = p.Light is { } l ? new { l.Brightness, l.Range, l.Angle, color = new int[] { l.Color.R, l.Color.G, l.Color.B } } : null,
             }),
             edits = Read<Edits>("upload", "edits.json") ?? new Edits(),
             names = Read<Dictionary<string, string>>("upload", "names.json") ?? [],
@@ -288,7 +288,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         OutputDirectory.Open(VisualFolder, overwrite: true).Write("coverage.txt", Encoding.UTF8.GetBytes(string.Join('\n', lines.Distinct())));
         using var assets = AssetFileSystem.ForCounterStrikeSource(GameLocator.Resolve(null), [], Bsp.Parse(File.ReadAllBytes(BspFile)).Pakfile);
         var special = visual.Meshes.Select(m => m.Material).Distinct().Order().Select(m => Describe(assets, m)).Where(m => m.Notes.Count > 0);
-        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials-v2.json",
+        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials-v4.json",
             JsonSerializer.SerializeToUtf8Bytes(special, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         return 0;
     }

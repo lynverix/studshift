@@ -13,6 +13,9 @@ public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double Li
 
 public static class MapEdits
 {
+    /// <summary>For parts.json. A light's colour is a tuple, which is left out unless fields are included.</summary>
+    public static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web) { IncludeFields = true };
+
     /// <summary>Applies <paramref name="edits"/> to the model and lists its parts as they were before.</summary>
     public static List<SpecialPart> Apply(RobloxInstance root, double scale, Edits edits)
     {
