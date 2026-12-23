@@ -4,211 +4,382 @@
 <meta name="viewport" content="width=device-width">
 <title>Studshift</title>
 <style>
-  /* Hammer's developer textures: flat grey, measured grid, orange. */
-  :root {
-    --ground: #2a2b2d; --raised: #37393c; --line: #55585c; --text: #f2f1ee; --muted: #c2c4c6;
-    --orange: #f7941d; --on-orange: #1d1306; --warn: #ffd58a;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 0 24px 140px; background: var(--ground); color: var(--text);
-    font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color-scheme: dark; }
-  ::selection { background: var(--orange); color: var(--on-orange); }
-  main { max-width: 1120px; margin: 0 auto; }
-  h1, h2 { font-family: Bahnschrift, "Segoe UI", sans-serif; font-weight: 600; text-wrap: balance; margin: 0; }
-  h1 { font-size: 40px; padding: 24px 0 8px; }
-  h2 { font-size: 22px; margin-bottom: 12px; }
-  p { max-width: 70ch; margin: 8px 0 12px; }
-  ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
-  ol.steps > li { counter-increment: step; display: grid; grid-template-columns: 56px minmax(0, 1fr);
-    border-top: 1px solid var(--line); padding: 24px 0; }
-  ol.steps > li::before { content: counter(step); font: 700 32px/1 Bahnschrift, sans-serif; color: var(--orange); }
-  button, select, .file::file-selector-button { font: inherit; border-radius: 4px; padding: 8px 16px; }
-  button, .file::file-selector-button { border: 1px solid var(--orange); background: var(--orange); color: var(--on-orange);
-    font-weight: 600; cursor: pointer; margin-right: 8px; }
-  button.plain, .file::file-selector-button { background: transparent; color: var(--text); border-color: var(--line); }
-  button:hover:not(:disabled) { filter: brightness(1.12); }
-  button:disabled { background: var(--raised); border-color: var(--line); color: #9a9da0; cursor: default; }
-  select { background: var(--raised); color: var(--text); border: 1px solid var(--line); margin: 0 8px 8px 0; max-width: 100%; }
-  :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-  input[type=checkbox] { accent-color: var(--orange); width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
-  #drop { border: 1px solid var(--line); border-radius: 4px; padding: 32px 24px; margin-bottom: 12px;
-    background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 32px,
-      linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 32px 100%, var(--raised); }
-  #drop > div { background: var(--raised); display: inline-block; padding: 12px 16px; max-width: 100%; }
-  #drop.over { border: 3px dashed var(--orange); }
-  #pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; margin: 16px 0; }
-  figure { margin: 0; background: var(--raised); border-radius: 4px; padding: 8px; }
-  figure img { width: 100%; height: 244px; object-fit: contain; display: block; margin-bottom: 8px;
-    background: repeating-conic-gradient(#4a4c4f 0 25%, #404245 0 50%) 0 0 / 24px 24px; }
-  figure label { overflow-wrap: anywhere; font-size: 13px; }
-  figure.off img { opacity: .2; }
-  figure.off label { color: var(--muted); text-decoration: line-through; }
-  .warn { color: var(--warn); }
-  .muted { color: var(--muted); }
-  pre { font: 12px/1.6 Consolas, monospace; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; margin: 8px 0 0; }
-  #coverage { max-height: 320px; }
-  footer { position: fixed; inset: auto 0 0 0; background: #1f2022; border-top: 2px solid var(--line); padding: 10px 24px; }
-  footer.busy { border-top-color: var(--orange); }
-  footer details { max-width: 1120px; margin: 0 auto; }
-  footer summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #log { max-height: 40vh; }
-  [hidden] { display: none !important; }
+  :root { --ground:#161b2b; --panel:#212840; --line:#39425f; --text:#e9ecf8; --muted:#a9b2d0; --accent:#8fb4ff; --flag:#ff6b81; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--ground); color:var(--text); font:14px/1.5 "Segoe UI",system-ui,sans-serif; color-scheme:dark; padding-bottom:56px; }
+  header, main { max-width:1500px; margin:0 auto; padding:12px 20px; }
+  header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  h1 { font:600 24px Bahnschrift,sans-serif; margin:0 auto 0 0; }
+  h2 { font-size:15px; margin:0 0 8px; }
+  button, select, input, .file::file-selector-button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+  button, .file::file-selector-button { cursor:pointer; }
+  button.main { background:var(--accent); border-color:var(--accent); color:#0d1630; font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  :focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  input[type=checkbox], input[type=range] { accent-color:var(--accent); padding:0; }
+  nav { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:14px; }
+  nav button { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--muted); }
+  nav button[aria-selected=true] { color:var(--text); border-bottom-color:var(--accent); }
+  .split { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:14px; }
+  canvas { width:100%; height:62vh; background:radial-gradient(#2c3554,#10141f); border-radius:8px; cursor:grab; touch-action:none; display:block; }
+  .list { max-height:62vh; overflow:auto; }
+  .item { display:block; width:100%; text-align:left; margin-bottom:4px; overflow-wrap:anywhere; }
+  .item[aria-pressed=true] { border-color:var(--accent); background:#2d3759; }
+  .flag { outline:2px solid var(--flag); outline-offset:-2px; color:var(--flag); }
+  .fields { background:var(--panel); border-radius:8px; padding:10px; margin-top:8px; }
+  .fields label { display:grid; grid-template-columns:80px 1fr 1fr 1fr; gap:4px; margin-bottom:6px; align-items:center; }
+  .fields input { min-width:0; width:100%; background:var(--ground); }
+  #pictures { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; }
+  figure { margin:0; background:var(--panel); border-radius:8px; padding:8px; min-width:0; }
+  figure.flag { color:var(--text); }
+  figure img { width:100%; aspect-ratio:1; object-fit:contain; display:block; background:repeating-conic-gradient(#353e5c 0 25%,#2a3250 0 50%) 0 0/20px 20px; }
+  figure.off img { opacity:.2; }
+  figure input:not([type=checkbox]) { width:100%; margin:6px 0; background:var(--ground); }
+  details pre, #coverage, #log { font:12px/1.5 Consolas,monospace; white-space:pre-wrap; overflow:auto; overflow-wrap:anywhere; max-height:220px; margin:4px 0; }
+  .muted { color:var(--muted); }
+  footer { position:fixed; inset:auto 0 0 0; background:#0f1320; border-top:1px solid var(--line); padding:8px 20px; }
+  [hidden] { display:none !important; }
+  @media (max-width:1100px) { #pictures { grid-template-columns:repeat(5,minmax(0,1fr)); } .split { grid-template-columns:1fr; } }
+  @media (max-width:700px) { #pictures { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 </style>
 
-<main>
+<header id="top">
   <h1>Studshift</h1>
-  <ol class="steps">
-    <li>
-      <div>
-        <h2>Pick a map</h2>
-        <div id="drop"><div>Drop a .bsp here, or <input type="file" id="file" class="file" accept=".bsp" aria-label="Choose a .bsp file"></div></div>
-        <label>Added before: <select id="maps"></select></label>
-      </div>
-    </li>
-    <li>
-      <div>
-        <h2>Build <span id="name"></span></h2>
-        <p id="needMap" class="muted">Pick a map first.</p>
-        <div id="buildControls" hidden>
-          <select id="scale" aria-label="Scale">
-            <option value="fit">Scale 1/14.25: a CS:S-sized gap fits the StrafesNET player</option>
-            <option value="1/16">Scale 1/16</option>
-          </select>
-          <button id="build">Build map</button>
-          <button id="folder" class="plain">Open map folder</button>
-        </div>
-      </div>
-    </li>
-    <li>
-      <div>
-        <h2>Check the pictures, then upload</h2>
-        <p id="needBuild" class="muted">The map's pictures appear here after it is built.</p>
-        <div id="uploadControls" hidden>
-          <p class="warn">Click each picture to see it full size. Untick anything with a QR code, a link, a slur, nudity or a real person.
-            Studshift cannot detect these, and Roblox can act against your account for them.</p>
-          <div id="pictures"></div>
-          <p id="noKey" class="warn" hidden>Uploading needs your Roblox Open Cloud key in the STUDSHIFT_ROBLOX_API_KEY environment variable.</p>
-          <p><label><input type="checkbox" id="checked">I looked at every ticked picture</label></p>
-          <button id="upload">Upload ticked pictures and models</button>
-        </div>
-      </div>
-    </li>
-    <li>
-      <div>
-        <h2>Finish in Studio</h2>
-        <p id="needUpload" class="muted">The Studio script appears here after uploading.</p>
-        <div id="finishControls" hidden>
-          <p>Insert the .rbxm from the map folder's collision folder. Then copy the script, paste it into the Studio command bar and press Enter.</p>
-          <button id="script">Copy Studio script</button>
-          <p>After that, you can let other games, such as StrafesNET, use the pictures and meshes. This is permanent.</p>
-          <button id="openuse" class="plain">Make Open Use</button>
-        </div>
-      </div>
-    </li>
-  </ol>
-  <section id="coverageSection" hidden>
-    <h2>What did not carry over</h2>
-    <pre id="coverage" tabindex="0"></pre>
-  </section>
+  <select id="maps" aria-label="Maps added before"></select>
+  <input type="file" id="file" class="file" accept=".bsp" aria-label="Open a .bsp file">
+  <select id="scale" aria-label="Scale"><option value="fit">Scale 1/14.25</option><option value="1/16">Scale 1/16</option></select>
+  <button id="build">Rebuild</button>
+  <button id="folder">Open folder</button>
+</header>
+<main>
+  <p id="empty" class="muted">Open a .bsp, or drop one anywhere on this page. It builds by itself and then shows a preview.</p>
+  <div id="work" hidden>
+    <nav>
+      <button data-tab="map">Map and parts</button><button data-tab="models">Models</button><button data-tab="textures">Textures and VMTs</button>
+      <button data-tab="lights">Lights</button><button data-tab="export">Upload and Studio</button>
+    </nav>
+    <div class="split" id="stage">
+      <div><canvas id="view" aria-label="3D preview. Drag to turn, scroll to zoom."></canvas><p id="viewing" class="muted"></p></div>
+      <aside>
+        <section data-for="map"><div class="list" id="parts"></div><div class="fields" id="fields" hidden></div></section>
+        <section data-for="models"><button class="item" id="whole">Show whole map</button><div class="list" id="models"></div><div class="fields" id="modelFields" hidden></div></section>
+        <section data-for="lights" class="fields">
+          <h2>Map lights</h2>
+          <p>Brightness <output id="brightnessOut"></output><br><input type="range" id="brightness" min="0" max="3" step="0.1"></p>
+          <p>Reach <output id="rangeOut"></output><br><input type="range" id="range" min="0.2" max="3" step="0.1"></p>
+          <p class="muted">Applied when you save and rebuild. The preview does not draw lighting. Light baking, glow and particles are not built yet.</p>
+        </section>
+      </aside>
+    </div>
+    <section data-for="textures">
+      <p class="muted">Red outlines have names worth checking and start unticked. Names cannot show what a picture contains, so click through the rest for QR codes, links, slurs, nudity and real people. Type under a picture to rename it on Roblox.</p>
+      <div id="pictures"></div>
+    </section>
+    <section data-for="export">
+      <p><label><input type="checkbox" id="checked"> I looked at every ticked picture</label></p>
+      <p><button class="main" id="upload">Upload</button> <button id="script" disabled>Copy Studio script</button> <button id="openuse">Make Open Use</button></p>
+      <p class="muted">Upload, then insert the .rbxm from the collision folder and run the Studio script in the command bar. Make Open Use is permanent.</p>
+      <p id="noKey" hidden>Uploading needs STUDSHIFT_ROBLOX_API_KEY set in your environment.</p>
+      <h2>What did not carry over</h2><pre id="coverage"></pre>
+    </section>
+    <p><button class="main" id="save">Save changes and rebuild</button></p>
+  </div>
 </main>
-
-<footer id="status">
-  <details>
-    <summary id="latest" aria-live="polite">Ready.</summary>
-    <pre id="log" tabindex="0"></pre>
-  </details>
-</footer>
+<footer><details><summary id="latest" aria-live="polite">Ready.</summary><pre id="log"></pre></details></footer>
 
 <script>
 const token = new URLSearchParams(location.search).get('t');
 const $ = id => document.getElementById(id);
-let shown = '', listed = '', state = {};
+const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+let state = {}, data = null, loaded = '', listed = '', tab = 'map', autoBuilt = '';
+const skip = new Set();
 
-async function call(path, body) {
-  const reply = await fetch(path, { method: path === '/state' ? 'GET' : 'POST', headers: { 'X-Token': token }, body });
+async function call(path, body, post = true) {
+  const reply = await fetch(path, { method: post ? 'POST' : 'GET', headers: { 'X-Token': token }, body });
   if (!reply.ok) throw new Error(await reply.text());
-  render(await reply.json());
+  return reply.json();
 }
-const act = (path, body) => call(path, body).catch(e => say('Error: ' + e.message));
-const say = text => $('latest').textContent = text;
+const say = t => $('latest').textContent = t;
+const act = (path, body) => call(path, body).then(render).catch(e => say('Error: ' + e.message));
+const file = p => `/file?p=${encodeURIComponent(p)}&t=${token}&v=${state.version}`;
+const scaleValue = () => encodeURIComponent($('scale').value);
 
-function render(s) {
+async function render(s) {
   state = s;
   const list = JSON.stringify([s.maps, s.map]);
-  if (list !== listed) {
-    listed = list;
-    $('maps').replaceChildren(new Option('Choose a map', ''), ...s.maps.map(m => new Option(m, m, false, m === s.map)));
-  }
-  $('name').textContent = s.map || '';
-  $('needMap').hidden = !!s.map;
-  $('buildControls').hidden = !s.map;
-  $('needBuild').hidden = s.built;
-  $('uploadControls').hidden = !s.built;
-  $('needUpload').hidden = s.script;
-  $('finishControls').hidden = !s.script;
-  $('coverageSection').hidden = !s.coverage.length;
-  $('coverage').textContent = s.coverage.join('\n');
+  if (list !== listed) { listed = list; $('maps').replaceChildren(new Option('Choose a map', ''), ...s.maps.map(m => new Option(m, m, false, m === s.map))); }
+  for (const id of ['build', 'file', 'maps', 'save', 'openuse']) $(id).disabled = s.busy;
+  $('build').disabled ||= !s.map;
+  $('folder').disabled = !s.map;
+  $('script').disabled = !s.script;
   $('noKey').hidden = s.hasKey;
-  for (const id of ['build', 'file', 'maps', 'openuse']) $(id).disabled = s.busy;
-  $('status').classList.toggle('busy', s.busy);
-  const lines = s.log.trim().split('\n');
-  say((s.busy ? 'Working: ' : '') + (lines.at(-1) || 'Ready.'));
-  if ($('log').textContent !== s.log) { $('log').textContent = s.log; $('log').scrollTop = 1e9; }
-  pictures(s);
-  enable();
+  $('upload').disabled = s.busy || !s.hasKey || !$('checked').checked;
+  $('coverage').textContent = s.coverage.join('\n');
+  say((s.busy ? 'Working: ' : '') + (s.log.trim().split('\n').at(-1) || 'Ready.'));
+  if ($('log').textContent !== s.log) $('log').textContent = s.log;
+  $('work').hidden = !s.built;
+  $('empty').hidden = s.built;
+  const key = s.built ? s.map + s.version : '';
+  if (key && key !== loaded && !s.busy) {
+    loaded = key;
+    data = await call('/data', undefined, false);
+    if (data.pictures) fill();
+  }
 }
 
-// Rebuilt only when the list changes, so ticks are not lost while a job runs.
-function pictures(s) {
-  const key = s.map + JSON.stringify(s.pictures.map(p => p.file));
-  if (key === shown) return;
-  shown = key;
+// ---- lists and editing
+function fill() {
+  data.edits.parts ||= {};
+  skip.clear();
+  (data.skip ?? data.pictures.filter(p => p.flagged).map(p => p.file)).forEach(f => skip.add(f));
   $('checked').checked = false;
-  $('pictures').replaceChildren(...s.pictures.map((p, i) => {
-    const figure = document.createElement('figure'), link = document.createElement('a'), image = document.createElement('img');
-    const label = document.createElement('label'), box = document.createElement('input');
-    const file = p.file.replace(/^textures\//, '');
-    image.loading = 'lazy';
-    image.alt = file;
-    image.src = link.href = `/image?i=${i}&t=${token}&m=${encodeURIComponent(s.map)}`;
-    link.target = '_blank';
-    box.type = 'checkbox';
-    box.checked = !p.skip;
-    box.value = p.file;
-    box.onchange = () => figure.classList.toggle('off', !box.checked);
-    figure.classList.toggle('off', p.skip);
-    link.append(image);
-    label.append(box, file);
-    figure.append(link, label);
-    return figure;
-  }));
+  $('brightness').value = data.edits.lightBrightness; $('range').value = data.edits.lightRange;
+  sliders();
+  $('parts').replaceChildren(...data.parts.map(p => el('button', { className: 'item', textContent: data.edits.parts[p.key]?.name || p.name, onclick: e => pickPart(p, e.target) })));
+  $('models').replaceChildren(...data.models.map(m => el('button', {
+    className: 'item' + (m.flagged ? ' flag' : ''), textContent: `${data.names['model:' + m.name] || m.name}${m.prop ? ' (prop)' : ''}`,
+    onclick: e => pickModel(m, e.target) })));
+  $('fields').hidden = $('modelFields').hidden = true;
+  $('pictures').replaceChildren(...data.pictures.map(picture));
+  load3d();
 }
 
-const enable = () => $('upload').disabled = state.busy || !state.hasKey || !$('checked').checked;
-$('checked').onchange = enable;
+function picture(p) {
+  const name = p.file.replace(/^textures\//, '');
+  const image = el('img', { loading: 'lazy', alt: name, src: file(p.file) });
+  image.onerror = () => { if (!image.dataset.again) { image.dataset.again = 1; setTimeout(() => image.src = file(p.file) + '&r=1', 1500); } };
+  const box = el('input', { type: 'checkbox', checked: !skip.has(p.file) });
+  const figure = el('figure', { className: (p.flagged ? 'flag ' : '') + (box.checked ? '' : 'off') },
+    el('a', { href: file(p.file), target: '_blank' }, image),
+    el('input', { value: data.names[p.file] || '', placeholder: name.split('/').pop().replace('.png', ''), ariaLabel: 'Roblox name for ' + name,
+      onchange: e => rename(p.file, e.target.value) }),
+    el('label', {}, box, ' ' + name),
+    ...p.vmts.map(v => el('details', {}, el('summary', { textContent: v.name.split('/').pop() + '.vmt' }), el('pre', { textContent: v.text || 'Not found.' }))));
+  box.onchange = () => { box.checked ? skip.delete(p.file) : skip.add(p.file); figure.classList.toggle('off', !box.checked); };
+  return figure;
+}
 
-const add = file => file && act('/map?name=' + encodeURIComponent(file.name), file);
+const rename = (key, value) => value.trim() ? data.names[key] = value.trim() : delete data.names[key];
+const press = button => { document.querySelectorAll('.item[aria-pressed]').forEach(b => b.removeAttribute('aria-pressed')); button.setAttribute('aria-pressed', true); };
+
+function pickPart(part, button) {
+  press(button);
+  const edit = data.edits.parts[part.key] ||= {};
+  const box = $('fields');
+  box.hidden = false;
+  const text = el('input', { value: edit.name || part.name, onchange: e => { edit.name = e.target.value; button.textContent = e.target.value; } });
+  const vector = (label, field, initial) => {
+    const value = [...(edit[field] || initial)];
+    return el('label', {}, label, ...value.map((v, i) => el('input', { type: 'number', step: 'any', value: +v.toFixed(3), ariaLabel: label + ' ' + 'XYZ'[i],
+      onchange: e => { value[i] = +e.target.value; edit[field] = value; } })));
+  };
+  const collide = el('input', { type: 'checkbox', checked: edit.canCollide ?? part.canCollide, onchange: e => edit.canCollide = e.target.checked });
+  box.replaceChildren(el('label', {}, 'Name', text), vector('Velocity', 'velocity', part.velocity || [0, 0, 0]), vector('Size', 'size', part.size),
+    vector('Position', 'position', part.position), el('label', {}, 'Collides', collide),
+    el('p', { className: 'muted', textContent: 'Studs per second, Y is up. Converter default velocity: ' + (part.velocity ? part.velocity.map(v => v.toFixed(1)).join(', ') : 'none') }),
+    el('button', { textContent: 'Reset to default', onclick: () => { delete data.edits.parts[part.key]; button.textContent = part.name; pickPart(part, button); } }));
+  highlight(part.corners);
+  $('viewing').textContent = 'Flashing: ' + button.textContent;
+}
+
+function pickModel(model, button) {
+  press(button);
+  const box = $('modelFields');
+  box.hidden = false;
+  box.replaceChildren(el('label', {}, 'Name', el('input', { value: data.names['model:' + model.name] || model.name,
+    onchange: e => { rename('model:' + model.name, e.target.value); button.textContent = e.target.value; } })),
+    el('p', { className: 'muted', textContent: model.material }));
+  show(model.name);
+}
+
+function sliders() {
+  data.edits.lightBrightness = +$('brightness').value; data.edits.lightRange = +$('range').value;
+  $('brightnessOut').value = 'x' + data.edits.lightBrightness; $('rangeOut').value = 'x' + data.edits.lightRange;
+}
+$('brightness').oninput = $('range').oninput = sliders;
+
+function setTab(name) {
+  tab = name;
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
+  document.querySelectorAll('[data-for]').forEach(s => s.hidden = s.dataset.for !== name);
+  $('stage').hidden = name === 'textures' || name === 'export';
+  if (name !== 'models' && only) show(null);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+$('whole').onclick = () => show(null);
+
+// ---- 3D preview (plain WebGL, no libraries)
+const canvas = $('view'), gl = canvas.getContext('webgl2');
+let meshes = [], only = null, centre = [0, 0, 0], radius = 100, frame = [centre, radius], yaw = 0, pitch = .7, zoom = 1, marks = null, generation = 0;
+const program = gl.createProgram();
+for (const [type, source] of [
+  [gl.VERTEX_SHADER, `#version 300 es
+    layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; uniform mat4 view, model; out vec2 t; out float shade;
+    void main(){ t=uv; shade=.65+.35*abs(dot(normalize(mat3(model)*n+vec3(1e-6)),normalize(vec3(.4,1.,.25)))); gl_Position=view*model*vec4(p,1.); }`],
+  [gl.FRAGMENT_SHADER, `#version 300 es
+    precision mediump float; in vec2 t; in float shade; uniform sampler2D image; uniform vec4 tint; uniform float cut; out vec4 o;
+    void main(){ vec4 c=texture(image,t); if(cut>0.&&c.a<cut) discard; o=vec4(c.rgb*tint.rgb*shade, tint.a*(cut>0.?c.a:1.)); }`]]) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader);
+}
+gl.linkProgram(program); gl.useProgram(program);
+const uniform = Object.fromEntries(['view', 'model', 'tint', 'cut'].map(n => [n, gl.getUniformLocation(program, n)]));
+const identity = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+
+function texture(url) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([url ? 120 : 255, url ? 130 : 255, url ? 160 : 255, 255]));
+  if (url) { const image = new Image(); image.onload = () => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image); gl.generateMipmap(gl.TEXTURE_2D); }; image.src = url; }
+  return t;
+}
+
+async function load3d() {
+  const mine = ++generation, name = state.map;
+  meshes = []; only = null; marks = null; zoom = 1;
+  const gltf = await (await fetch(file(name + '.gltf'))).json();
+  const bin = await (await fetch(file(name + '.bin'))).arrayBuffer();
+  if (mine !== generation) return;
+  const view = i => { const a = gltf.accessors[i], v = gltf.bufferViews[a.bufferView]; return [new Uint8Array(bin, v.byteOffset || 0, v.byteLength), a]; };
+  const white = texture(null), images = (gltf.images || []).map(i => texture(file(decodeURIComponent(i.uri))));
+  const low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9];
+  meshes = gltf.meshes.map((m, index) => {
+    const primitive = m.primitives[0], vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    ['POSITION', 'NORMAL', 'TEXCOORD_0'].forEach((key, i) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, view(primitive.attributes[key])[0], gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, i === 2 ? 2 : 3, gl.FLOAT, false, 0, 0);
+    });
+    const [indices, a] = view(primitive.indices);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    const material = gltf.materials[primitive.material], pbr = material.pbrMetallicRoughness;
+    const at = gltf.nodes.filter(n => n.mesh === index).map(n => n.matrix || identity);
+    const box = gltf.accessors[primitive.attributes.POSITION];
+    for (const x of at) for (const corner of [box.min, box.max]) for (let i = 0; i < 3; i++) {
+      const v = x[i] * corner[0] + x[4 + i] * corner[1] + x[8 + i] * corner[2] + x[12 + i];
+      low[i] = Math.min(low[i], v); high[i] = Math.max(high[i], v);
+    }
+    const colour = [...pbr.baseColorFactor];
+    if (!pbr.baseColorTexture) for (let i = 0; i < 3; i++) colour[i] **= 1 / 2.2;
+    return { name: m.name, vao, count: a.count, at, box, colour, two: material.doubleSided,
+      texture: pbr.baseColorTexture ? images[pbr.baseColorTexture.index] : white,
+      cut: material.alphaMode === 'MASK' ? .5 : material.alphaMode === 'BLEND' ? .02 : 0 };
+  });
+  centre = low.map((v, i) => (v + high[i]) / 2);
+  radius = Math.max(...high.map((v, i) => v - low[i])) / 2;
+  frame = [centre, radius];
+  $('viewing').textContent = 'Drag to turn, scroll to zoom.';
+}
+
+// One mesh by itself is drawn where it was built, without the copies placed around the map.
+function show(name) {
+  only = name; marks = null; zoom = 1;
+  const m = meshes.find(x => x.name === name);
+  frame = m ? [m.box.min.map((v, i) => (v + m.box.max[i]) / 2), Math.max(...m.box.max.map((v, i) => v - m.box.min[i])) * .8 || 1] : [centre, radius];
+  $('viewing').textContent = name ? 'Showing ' + name : 'Showing the whole map.';
+}
+
+function highlight(corners) {
+  // Twelve triangles of the box, from corners ordered by x, y, z sign.
+  const faces = [0,1,3, 0,3,2, 4,6,7, 4,7,5, 0,4,5, 0,5,1, 2,3,7, 2,7,6, 0,2,6, 0,6,4, 1,5,7, 1,7,3];
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(faces.flatMap(i => corners[i])), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  marks = { vao, white: texture(null) };
+  const middle = corners[0].map((v, i) => (v + corners[7][i]) / 2);
+  frame = [middle, radius]; zoom = .35;
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  if ($('stage').hidden || !meshes.length) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  if (!drag && !matchMedia('(prefers-reduced-motion: reduce)').matches) yaw += .002;
+  const [target, size] = frame, distance = size * 2.2 * zoom, near = Math.max(distance / 500, .05), far = distance + radius * 8;
+  const back = [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
+  const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+  const eye = target.map((v, i) => v + back[i] * distance), dot = a => a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2];
+  const f = 1.8, fx = f * h / w, a = (far + near) / (near - far), b = 2 * far * near / (near - far);
+  gl.uniformMatrix4fv(uniform.view, false, [
+    fx*right[0], f*up[0], a*back[0], -back[0], fx*right[1], f*up[1], a*back[1], -back[1], fx*right[2], f*up[2], a*back[2], -back[2],
+    -fx*dot(right), -f*dot(up), b - a*dot(back), dot(back)]);
+  gl.viewport(0, 0, w, h);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  for (const solid of [true, false]) {
+    solid ? gl.disable(gl.BLEND) : gl.enable(gl.BLEND);
+    for (const m of meshes) {
+      if (only && m.name !== only || (m.colour[3] >= 1) !== solid) continue;
+      // Source faces point into the rooms, so culling opens the map up when seen from outside.
+      m.two || only ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE);
+      gl.bindVertexArray(m.vao);
+      gl.bindTexture(gl.TEXTURE_2D, m.texture);
+      gl.uniform4fv(uniform.tint, m.colour);
+      gl.uniform1f(uniform.cut, m.cut);
+      for (const x of only ? [identity] : m.at) { gl.uniformMatrix4fv(uniform.model, false, x); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0); }
+    }
+  }
+  if (marks) {
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
+    gl.bindVertexArray(marks.vao);
+    gl.bindTexture(gl.TEXTURE_2D, marks.white);
+    gl.uniformMatrix4fv(uniform.model, false, identity);
+    gl.uniform4f(uniform.tint, 1.3, .9, .2, Math.sin(performance.now() / 150) > 0 ? .85 : .2);
+    gl.uniform1f(uniform.cut, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 36);
+  }
+}
+let drag = null;
+canvas.onpointerdown = e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointerup = canvas.onpointercancel = () => drag = null;
+canvas.onpointermove = e => { if (!drag) return; yaw -= (e.clientX - drag[0]) * .006; pitch = Math.max(-1.5, Math.min(1.5, pitch + (e.clientY - drag[1]) * .006)); drag = [e.clientX, e.clientY]; };
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(.03, Math.min(4, zoom * Math.exp(e.deltaY * .001))); }, { passive: false });
+draw();
+setTab('map');
+
+// ---- actions
+async function add(f) {
+  if (!f) return;
+  try {
+    const s = await call('/map?name=' + encodeURIComponent(f.name), f);
+    await render(s);
+    if (!s.built) await act('/build?scale=' + scaleValue());
+  } catch (e) { say('Error: ' + e.message); }
+}
 $('file').onchange = e => { add(e.target.files[0]); e.target.value = ''; };
-const drop = $('drop');
-drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
-drop.ondragleave = () => drop.classList.remove('over');
-drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files[0]); };
+ondragover = e => e.preventDefault();
+ondrop = e => { e.preventDefault(); add(e.dataTransfer.files[0]); };
 $('maps').onchange = e => e.target.value && act('/select?name=' + encodeURIComponent(e.target.value));
-$('build').onclick = () => act('/build?scale=' + encodeURIComponent($('scale').value));
+$('build').onclick = () => act('/build?scale=' + scaleValue());
 $('folder').onclick = () => act('/folder');
-$('upload').onclick = () => act('/upload', JSON.stringify([...document.querySelectorAll('#pictures input:not(:checked)')].map(b => b.value)));
+const save = () => call('/save', JSON.stringify({ edits: data.edits, names: data.names }));
+$('save').onclick = async () => { try { await save(); await act('/build?scale=' + scaleValue()); } catch (e) { say('Error: ' + e.message); } };
+$('checked').onchange = () => render(state);
+$('upload').onclick = async () => { try { await save(); await act('/upload', JSON.stringify([...skip])); } catch (e) { say('Error: ' + e.message); } };
 $('openuse').onclick = () => confirm('Let every game use these pictures and meshes? This cannot be undone.') && act('/openuse');
 $('script').onclick = async () => {
   const reply = await fetch('/script', { headers: { 'X-Token': token } });
   if (!reply.ok) return say('Error: the script is not ready.');
   await navigator.clipboard.writeText(await reply.text());
-  $('script').textContent = 'Copied';
-  setTimeout(() => $('script').textContent = 'Copy Studio script', 2000);
+  say('Studio script copied.');
 };
 
 async function poll() {
-  try { await call('/state'); }
-  catch { say('Studshift is not running. Start it again.'); }
+  try {
+    const s = await call('/state', undefined, false);
+    await render(s);
+    // A map given to the exe (dropped on it) builds by itself too.
+    if (s.map && !s.built && !s.busy && autoBuilt !== s.map) { autoBuilt = s.map; if (!s.log.trim()) await act('/build?scale=' + scaleValue()); }
+  } catch (e) { say('Studshift is not answering: ' + e.message); }
   setTimeout(poll, 1500);
 }
 poll();

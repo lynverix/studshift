@@ -170,6 +170,7 @@ async Task<int> Upload(Arguments cli)
     if (cli.Option("skip-file") is { } skipFile)
         skip = [.. skip ?? [], .. File.ReadAllLines(skipFile).Where(l => l.Length > 0)];
     var shared = cli.Option("cache");
+    var renames = cli.Option("names") is { } nameFile ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(nameFile))! : [];
     var yes = cli.Flag("yes");
     var glass = cli.Option("glass")?.ToLowerInvariant() ?? "roblox";
     cli.End();
@@ -202,7 +203,7 @@ async Task<int> Upload(Arguments cli)
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         var cloud = new OpenCloud(http, OpenCloud.ReadKey());
         var user = await cloud.UserIdAsync(cancel.Token);
-        var names = new Dictionary<string, string>();
+        var names = pending.Where(i => renames.ContainsKey(i.Label)).DistinctBy(i => i.Key).ToDictionary(i => i.Key, i => renames[i.Label]);
         bool? Confirm(UploadItem item)
         {
             if (all) return true;
@@ -375,6 +376,8 @@ async Task<int> Convert(Arguments cli, string input)
     var showHidden = cli.Flag("show-hidden");
     var lighting = !cli.Flag("no-lighting");
     var extension = cli.Flag("xml") ? ".rbxmx" : ".rbxm";
+    var edits = cli.Option("edits") is { } editFile
+        ? JsonSerializer.Deserialize<Edits>(File.ReadAllText(editFile), new JsonSerializerOptions(JsonSerializerDefaults.Web))! : new Edits();
     cli.End();
     if (spawnFile != null && !useNames) throw new UsageException("--spawns needs --strafesnet-names.");
     var overrides = spawnFile is null ? null : JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(spawnFile));
@@ -441,6 +444,8 @@ async Task<int> Convert(Arguments cli, string input)
             if (lights != null) root.Children.Add(lights);
             Console.WriteLine($"Lights: {lamps} map lights -> {lights?.Children.Count ?? 0} Roblox lights");
         }
+        var special = MapEdits.Apply(root, scale, edits);
+        target.Write($"parts{Suffix(label)}.json", JsonSerializer.SerializeToUtf8Bytes(special, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         var modelName = name + Suffix(label) + extension;
         if (report.Exported > 0)
         {

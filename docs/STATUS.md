@@ -9,6 +9,8 @@ turn in finish.lua. Not separately confirmed: full play test on surf_nova10, wat
 see-through texture.
 
 ## Desktop app (2026-12-22)
+Later the same day: 3D preview, part editing, renaming, VMT text and light sliders added (checked on surf_aircontrol).
+Particles, glow and light baking are not built. Data folder is now `Documents\Studshift Maps`.
 `studshift.exe` with no arguments, or a .bsp dropped on it, opens a local page. Tried on
 surf_aircontrol up to the picture check; upload and Open Use from the page are untried.
 Data goes to `Documents\Studshift\<map>`. Known: four angled push triggers on surf_aircontrol are

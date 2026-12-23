@@ -15,12 +15,11 @@ using Studshift.Core.Roblox;
 /// </summary>
 public sealed partial class App(Func<string[], Task<int>> run, string? home = null)
 {
-    private readonly string _home = home ?? Environment.GetEnvironmentVariable("STUDSHIFT_HOME")
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Studshift");
+    private readonly string _home = Path.GetFullPath(home ?? Environment.GetEnvironmentVariable("STUDSHIFT_HOME")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Studshift Maps"));
     private readonly string _token = System.Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
     private readonly StringBuilder _log = new();
     private string? _map;
-    private List<string> _pictures = [];
     private volatile bool _busy;
 
     private string Folder(params string[] parts) => Path.Combine([_home, _map!, .. parts]);
@@ -96,11 +95,16 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             case ("GET", "/state"):
                 Json(context, State());
                 return;
-            case ("GET", "/image") when int.TryParse(query["i"], out var i) && i >= 0 && i < _pictures.Count:
-                Reply(context, 200, "image/png", File.ReadAllBytes(Path.Combine(VisualFolder, _pictures[i])));
+            case ("GET", "/data"):
+                Json(context, Data());
+                return;
+            case ("GET", "/file") when Built && query["p"] is { } asked:
+                var full = Path.GetFullPath(Path.Combine(VisualFolder, asked));
+                if (!full.StartsWith(VisualFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) break;
+                Reply(context, 200, full.EndsWith(".png") ? "image/png" : "application/octet-stream", File.ReadAllBytes(full));
                 return;
             case ("GET", "/script") when Built && File.Exists(Folder("upload", "finish.lua")):
-                Reply(context, 200, "text/plain; charset=utf-8", File.ReadAllBytes(Folder("upload", "finish.lua")));
+                Reply(context, 200, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(File.ReadAllText(Folder("upload", "finish.lua")) + Renames()));
                 return;
         }
         if (request.HttpMethod != "POST" || _busy)
@@ -124,11 +128,18 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 var scale = query["scale"] == "1/16" ? "1/16" : "0.07017543859649122";
                 Start(() => Build(scale));
                 break;
+            case "/save" when Built:
+                var save = await JsonSerializer.DeserializeAsync<JsonElement>(request.InputStream);
+                var store = OutputDirectory.Open(Folder("upload"), overwrite: true);
+                store.Write("edits.json", Encoding.UTF8.GetBytes(save.GetProperty("edits").GetRawText()));
+                store.Write("names.json", Encoding.UTF8.GetBytes(save.GetProperty("names").GetRawText()));
+                break;
             case "/upload" when Built:
                 var skip = await JsonSerializer.DeserializeAsync<string[]>(request.InputStream) ?? [];
                 var output = OutputDirectory.Open(Folder("upload"), overwrite: true);
                 var file = output.Write("skip.txt", Encoding.UTF8.GetBytes(string.Join('\n', skip)));
-                Start(() => run(["upload", "--visuals", VisualFolder, "--output", output.Root, "--cache", Cache, "--skip-file", file, "--all"]));
+                Start(() => run(["upload", "--visuals", VisualFolder, "--output", output.Root, "--cache", Cache, "--skip-file", file,
+                    .. File.Exists(Folder("upload", "names.json")) ? ["--names", Folder("upload", "names.json")] : Array.Empty<string>(), "--all"]));
                 break;
             case "/openuse" when Built:
                 Start(OpenUse);
@@ -143,9 +154,17 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         Json(context, State());
     }
 
+    // Appended to finish.lua, where "folder" holds the placed meshes.
+    private string Renames()
+    {
+        static string Quote(string s) => "\"" + new string([.. s.Where(c => c >= ' ' && c != '"' && c != '\\')]) + "\"";
+        var pairs = (Read<Dictionary<string, string>>("upload", "names.json") ?? []).Where(n => n.Key.StartsWith("model:"))
+            .Select(n => $"[{Quote(n.Key[6..])}]={Quote(n.Value)}");
+        return $"\ndo local renames = {{{string.Join(',', pairs)}}} for _, p in folder:GetDescendants() do p.Name = renames[p.Name] or p.Name end end\n";
+    }
+
     private object State()
     {
-        var skipped = _map != null && File.Exists(Folder("upload", "skip.txt")) ? File.ReadAllLines(Folder("upload", "skip.txt")) : [];
         var built = Built;
         var coverage = built && File.Exists(Folder("visuals", "coverage.txt")) ? File.ReadAllLines(Folder("visuals", "coverage.txt")) : [];
         string log;
@@ -163,7 +182,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 : [],
             built,
             hasKey,
-            pictures = built ? _pictures.Select(p => new { file = p, skip = skipped.Contains(p) }).ToArray() : [],
+            version = built ? File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")).Ticks.ToString() : "",
             script = built && File.Exists(Folder("upload", "finish.lua")),
             coverage,
         };
@@ -189,12 +208,44 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             throw new InvalidDataException($"Unknown map: {name}");
         _map = name;
         lock (_log) _log.Clear();
-        LoadPictures();
     }
 
-    private void LoadPictures() => _pictures = Built
-        ? [.. MapUpload.Plan(VisualFolder, Report(), _map!, texturedGlass: false).Textures.Keys.Order(StringComparer.OrdinalIgnoreCase)]
-        : [];
+    [GeneratedRegex("sex|nude|naked|porn|hentai|saddam|hitler|nazi|swastika|weed|drug|blood|gore|beer|vodka|discord|youtube|www|http|logo|madison|hic[ _]", RegexOptions.IgnoreCase)]
+    private static partial Regex Suspect();
+
+    /// <summary>A name worth a second look before it reaches Roblox. It says nothing about what a picture shows.</summary>
+    private static bool Flagged(string name) => NameFilter.Clean(name) != name || Suspect().IsMatch(name);
+
+    private T? Read<T>(params string[] parts) where T : class => File.Exists(Folder(parts))
+        ? JsonSerializer.Deserialize<T>(File.ReadAllText(Folder(parts)), new JsonSerializerOptions(JsonSerializerDefaults.Web)) : null;
+
+    private object Data()
+    {
+        if (!Built) return new { };
+        var report = Report();
+        var vmts = Read<Dictionary<string, string>>("visuals", "materials.json") ?? [];
+        var files = report.Meshes.Where(m => m.Texture != null && !m.Glass).Select(m => m.Texture!)
+            .Concat(report.Sky?.Values.ToArray() ?? []).Distinct(StringComparer.OrdinalIgnoreCase);
+        var pictures = files.Select(file =>
+        {
+            var materials = report.Meshes.Where(m => m.Texture == file).Select(m => m.Material).Distinct().ToArray();
+            return new
+            {
+                file, flagged = Flagged(file) || materials.Any(Flagged),
+                vmts = materials.Select(m => new { name = m, text = vmts.GetValueOrDefault(m) }).ToArray(),
+            };
+        }).OrderByDescending(p => p.flagged).ThenBy(p => p.file, StringComparer.OrdinalIgnoreCase).ToList();
+        return new
+        {
+            pictures,
+            models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, flagged = Flagged(m.Material) })
+                .OrderByDescending(m => m.flagged).ThenByDescending(m => m.prop).ToList(),
+            parts = Read<List<SpecialPart>>("collision", "parts.json") ?? [],
+            edits = Read<Edits>("upload", "edits.json") ?? new Edits(),
+            names = Read<Dictionary<string, string>>("upload", "names.json") ?? [],
+            skip = File.Exists(Folder("upload", "skip.txt")) ? File.ReadAllLines(Folder("upload", "skip.txt")) : null,
+        };
+    }
 
     private VisualReport Report() => JsonSerializer.Deserialize<VisualReport>(File.ReadAllText(Folder("visuals", "visuals.json")))!;
 
@@ -217,7 +268,8 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     private async Task<int> Build(string scale)
     {
         Console.WriteLine("Building collision and lighting...");
-        var code = await run(["convert", BspFile, "--output", Folder("collision"), "--scale", scale, "--strafesnet-names", "--overwrite"]);
+        var code = await run(["convert", BspFile, "--output", Folder("collision"), "--scale", scale, "--strafesnet-names", "--overwrite",
+            .. File.Exists(Folder("upload", "edits.json")) ? ["--edits", Folder("upload", "edits.json")] : Array.Empty<string>()]);
         if (code != 0) return code;
         Console.WriteLine("Building textures and models...");
         code = await run(["visuals", BspFile, "--output", VisualFolder, "--scale", scale, "--overwrite"]);
@@ -233,7 +285,10 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             .. visual.NotApplied ?? [],
         ];
         OutputDirectory.Open(VisualFolder, overwrite: true).Write("coverage.txt", Encoding.UTF8.GetBytes(string.Join('\n', lines.Distinct())));
-        LoadPictures();
+        using var assets = AssetFileSystem.ForCounterStrikeSource(GameLocator.Resolve(null), [], Bsp.Parse(File.ReadAllBytes(BspFile)).Pakfile);
+        var vmts = visual.Meshes.Select(m => m.Material).Distinct().ToDictionary(m => m,
+            m => assets.TryRead($"materials/{m}.vmt") is { } a ? Encoding.UTF8.GetString(a.Data) : "Not found.");
+        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials.json", JsonSerializer.SerializeToUtf8Bytes(vmts));
         return 0;
     }
 
@@ -270,7 +325,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     }
 
     private static void Json(HttpListenerContext context, object value) =>
-        Reply(context, 200, "application/json", JsonSerializer.SerializeToUtf8Bytes(value));
+        Reply(context, 200, "application/json", JsonSerializer.SerializeToUtf8Bytes(value, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 
     private static void Reply(HttpListenerContext context, int status, string type, byte[] data)
     {
