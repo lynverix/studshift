@@ -71,3 +71,6 @@ No git commits. `out/` holds generated output.
 ## App: editor layout and Roblox-style lighting estimate
 - Full-window layout with docked inspector, custom controls, status pill.
 - Preview lighting: linear light, map ambient, sky colour, optional sun, lamps. No shadows or tone mapping; Roblox does not publish its light falloff, so the falloff is an estimate.
+
+## Angled boosters
+- Boxed triggers are now tilted to the brush: surf_aircontrol max protrusion 40.8 -> 0.55 studs. Not played in game yet.

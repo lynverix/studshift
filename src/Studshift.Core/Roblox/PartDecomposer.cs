@@ -188,6 +188,40 @@ public static class PartDecomposer
         return new RobloxPart(PartKind.Block, new Vec3(thickness, y.Length, z.Length), center, x, unit, x.Cross(unit));
     }
 
+    /// <summary>
+    /// One block around the whole brush, tilted to lie along whichever face and edge make it reach the least
+    /// beyond the brush. A level box around a slanted trigger would be far larger than the trigger.
+    /// </summary>
+    public static RobloxPart Enclose(IReadOnlyList<Polygon> faces)
+    {
+        var vertices = faces.SelectMany(f => f.Vertices).ToList();
+        RobloxPart Around(Vec3 x, Vec3 y, Vec3 z)
+        {
+            var center = default(Vec3);
+            var size = new double[3];
+            Vec3[] axes = [x, y, z];
+            for (var i = 0; i < 3; i++)
+            {
+                double min = vertices.Min(v => v.Dot(axes[i])), max = vertices.Max(v => v.Dot(axes[i]));
+                size[i] = max - min;
+                center += axes[i] * ((min + max) / 2);
+            }
+            return new RobloxPart(PartKind.Block, new Vec3(size[0], size[1], size[2]), center, x, y, z);
+        }
+
+        var candidates = new List<RobloxPart> { Around(new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)) };
+        foreach (var face in faces)
+            for (var i = 0; i < face.Vertices.Count; i++)
+            {
+                var x = face.Normal.Normalized();
+                var edge = face.Vertices[(i + 1) % face.Vertices.Count] - face.Vertices[i];
+                if (edge.Length < MinSize) continue;
+                var y = edge.Normalized();
+                candidates.Add(Around(x, y, x.Cross(y).Normalized()));
+            }
+        return candidates.MinBy(p => (Math.Round(Protrusion(faces, [p]), 3), p.Size.X * p.Size.Y * p.Size.Z))!;
+    }
+
     /// <summary>Largest distance, in studs, that any part corner lies outside the source brush.</summary>
     public static double Protrusion(IReadOnlyList<Polygon> faces, IEnumerable<RobloxPart> parts) =>
         parts.SelectMany(p => p.Corners())

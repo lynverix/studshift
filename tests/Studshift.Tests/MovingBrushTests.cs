@@ -72,4 +72,21 @@ public class MovingBrushTests
 
         Assert.Equal(["MapStart", null, null, "MapFinish", "Bonus1Start", "Bonus1Finish", null], map.Entities.Select(naming.Zone));
     }
+
+    [Fact]
+    public void ASlantedTriggerIsBoxedAlongItsSlope()
+    {
+        // A 100-thick slab rising at 45 degrees, with upright ends.
+        Vec3[] side = [new(0, 0, 0), new(1000, 0, 1000), new(1000, 0, 1100), new(0, 0, 100)];
+        var depth = new Vec3(0, 200, 0);
+        List<Polygon> faces = [new(new Vec3(0, -1, 0), [.. side]), new(new Vec3(0, 1, 0), [.. side.Select(v => v + depth)])];
+        Vec3[] normals = [new(1, 0, -1), new(1, 0, 0), new(-1, 0, 1), new(-1, 0, 0)];
+        for (var i = 0; i < 4; i++)
+            faces.Add(new(normals[i].Normalized(), [side[i], side[(i + 1) % 4], side[(i + 1) % 4] + depth, side[i] + depth]));
+
+        var box = PartDecomposer.Enclose(faces);
+
+        // A level box would reach about 707 beyond the slab.
+        Assert.InRange(PartDecomposer.Protrusion(faces, [box]), 0, 75);
+    }
 }

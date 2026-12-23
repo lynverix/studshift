@@ -27,7 +27,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     private string VisualFolder => Folder("visuals");
     private string Cache => Path.Combine(_home, "cache", "uploads.json");
     private bool Built => _map != null && File.Exists(Folder("visuals", "visuals.json")) && File.Exists(Folder("collision", _map + ".rbxm"))
-        && File.Exists(Folder("visuals", "materials-v7.json"))
+        && File.Exists(Folder("visuals", "materials-v8.json"))
         && File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")) >= File.GetLastWriteTimeUtc(BspFile);
 
     public async Task<int> Serve(string? map, CancellationToken cancel, bool browser = true, Action<string>? started = null)

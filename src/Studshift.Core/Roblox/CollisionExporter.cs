@@ -85,10 +85,7 @@ public static class CollisionExporter
             if (parts.Count > 1 && category == "Triggers" && naming != null && naming.TriggerName(brush.Entity) is null
                 && (naming.Zone(brush.Entity) ?? (object?)StrafesNetNaming.Boost(brush.Entity) ?? StrafesNetNaming.Launch(brush.Entity)) != null)
             {
-                var corners = faces.SelectMany(f => f.Vertices).ToList();
-                var low = new Vec3(corners.Min(v => v.X), corners.Min(v => v.Y), corners.Min(v => v.Z));
-                var high = new Vec3(corners.Max(v => v.X), corners.Max(v => v.Y), corners.Max(v => v.Z));
-                parts = [new RobloxPart(PartKind.Block, high - low, (low + high) * 0.5, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1))];
+                parts = [PartDecomposer.Enclose(faces)];
             }
             if (parts.Count == 0)
             {
