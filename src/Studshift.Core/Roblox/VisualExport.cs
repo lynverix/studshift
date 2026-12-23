@@ -127,9 +127,10 @@ public static class VisualExport
                 var asset = assets.TryRead($"materials/{face.Material}.vmt") ?? throw new FileNotFoundException();
                 var vmt = Vmt.Parse(Text(asset), p => assets.TryRead(p) is { } a ? Text(a) : null);
                 if (vmt.SelfIllum) notApplied.Add($"{face.Material}: $selfillum (glow)");
-                if (vmt.IsSet("$additive")) notApplied.Add($"{face.Material}: $additive (drawn as ordinary see-through)");
+                if (vmt.IsSet("$additive")) notApplied.Add($"{face.Material}: $additive (dark areas made see-through)");
                 var opacity = double.TryParse(vmt.Get("$alpha"), System.Globalization.CultureInfo.InvariantCulture, out var a0) ? Unit(a0) : 1;
                 var color = Triple(vmt.Get("$color")) ?? [1, 1, 1];
+                if (Triple(vmt.Get("$color2")) is { } second) color = [.. color.Select((c, i) => c * second[i])];
                 if (vmt.Get("$basetexture2") != null) notApplied.Add($"{face.Material}: $basetexture2 (terrain blend; first texture only)");
                 var mode = vmt.Translucent || vmt.IsSet("$additive") || opacity < 1 ? "BLEND" : vmt.AlphaTest ? "MASK" : "OPAQUE";
                 // Refracting glass has no colour texture, only a distortion map and a tint.
@@ -144,11 +145,12 @@ public static class VisualExport
                     if (assets.TryRead(path) is { } texture)
                     {
                         // Alpha in an opaque material is a mask for other effects, not transparency.
-                        var file = TextureFile(path, mode == "OPAQUE" ? "" : ".alpha");
+                        var additive = vmt.IsSet("$additive");
+                        var file = TextureFile(path, additive ? ".add" : mode == "OPAQUE" ? "" : ".alpha");
                         if (!textures.TryGetValue(file, out var record))
                         {
                             var vtf = Vtf.Parse(texture.Data);
-                            textures[file] = record = Save(file, path, vtf, 0, mode == "OPAQUE");
+                            textures[file] = record = Save(file, path, vtf, 0, mode == "OPAQUE", additive);
                             if (vtf.Frames > 1) notApplied.Add($"{face.Material}: animation (first frame only)");
                         }
                         record.Materials.Add(face.Material);
@@ -156,7 +158,8 @@ public static class VisualExport
                     }
                     missing.Add(path);
                 }
-                else if (vmt.IsSet("%compilewater")) return new Look(null, "BLEND", [0.05, 0.15, 0.25, 0.6]);
+                else if (vmt.IsSet("%compilewater") || vmt.Shader.Equals("water", StringComparison.OrdinalIgnoreCase)) return new Look(null, "BLEND", [0.05, 0.15, 0.25, 0.6]);
+                else if (Triple(vmt.Get("$color")) != null) return new Look(Tint(face.Material, color), mode, [1, 1, 1, opacity]);
                 else missing.Add($"{face.Material}: no $basetexture");
             }
             catch (Exception e) when (e is InvalidDataException or FileNotFoundException)
@@ -206,7 +209,7 @@ public static class VisualExport
             }
         }
 
-        VisualTexture Save(string file, string source, Vtf vtf, int frame, bool opaque)
+        VisualTexture Save(string file, string source, Vtf vtf, int frame, bool opaque, bool additive = false)
         {
             var replacement = replacements is null ? null : Path.Combine(replacements, file["textures/".Length..]);
             var replaced = File.Exists(replacement);
@@ -217,6 +220,14 @@ public static class VisualExport
                 var mip = 0;
                 while (mip < vtf.MipCount - 1 && Math.Max(vtf.Width, vtf.Height) >> mip > MaxTextureSize) mip++;
                 var rgba = vtf.DecodeRgba(frame, mip: mip);
+                // Roblox cannot add light, so brightness becomes opacity: black disappears.
+                if (additive)
+                    for (var i = 0; i < rgba.Length; i += 4)
+                    {
+                        var peak = Math.Max(rgba[i], Math.Max(rgba[i + 1], rgba[i + 2]));
+                        for (var c = 0; c < 3; c++) rgba[i + c] = (byte)(peak == 0 ? 0 : rgba[i + c] * 255 / peak);
+                        rgba[i + 3] = (byte)(peak * rgba[i + 3] / 255);
+                    }
                 if (opaque)
                     for (var i = 3; i < rgba.Length; i += 4) rgba[i] = 255;
                 png = Png.Encode(Math.Max(1, vtf.Width >> mip), Math.Max(1, vtf.Height >> mip), rgba);

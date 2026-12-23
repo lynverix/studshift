@@ -54,3 +54,12 @@ boxed into blocks reaching 40.8 studs too far (reported in the warnings; also 14
 ## Environment
 .NET SDK 10.0.405 (per-user, installed early on without asking). No software installed since.
 No git commits. `out/` holds generated output.
+
+## App update: folders, lights, materials
+- Parts, models and lights are grouped in collapsed folders; picking any part or light zooms to it and flashes it.
+- Every part is editable, including ramps and walls. Each light has its own brightness, reach and colour.
+- Lights tab preview: 64 nearest lights, no shadows. It is an approximation, not Roblox rendering.
+- Unusual VMTs are listed with what Roblox gets instead. New: `$additive`, plain `$color`, `$color2`, Water without `%compilewater`.
+- Not reproduced: glow, texture blending, animation, scrolling, modulate, reflections, distortion.
+- The title font loads from Google Fonts and falls back to a Windows font offline.
+- 154 tests pass, 2 skipped. Checked in the browser on surf_aircontrol; edits and upload not exercised there.

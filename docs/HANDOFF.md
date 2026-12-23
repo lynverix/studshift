@@ -109,3 +109,5 @@ without `.phy` (stone1-3, free_rock_01), asset safety audit, sections, validatio
 `Studshift.Core`: Formats (incl. `BspFaces`), Assets (`OutputDirectory` is the writer), Imaging,
 Tools, Geometry, Roblox (`PartDecomposer`, `CollisionExporter`, `LightingExport`, `VisualExport`,
 `Glb`, `OpenCloud`, `MapUpload`). CLI: `Program.cs`.
+
+The next session: see the app update at the end of STATUS.md. Open: oversized angled boosters, glow, upload from the app untested.

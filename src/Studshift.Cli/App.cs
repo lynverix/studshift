@@ -27,6 +27,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     private string VisualFolder => Folder("visuals");
     private string Cache => Path.Combine(_home, "cache", "uploads.json");
     private bool Built => _map != null && File.Exists(Folder("visuals", "visuals.json")) && File.Exists(Folder("collision", _map + ".rbxm"))
+        && File.Exists(Folder("visuals", "materials-v2.json"))
         && File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")) >= File.GetLastWriteTimeUtc(BspFile);
 
     public async Task<int> Serve(string? map, CancellationToken cancel, bool browser = true, Action<string>? started = null)
@@ -223,24 +224,24 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     {
         if (!Built) return new { };
         var report = Report();
-        var vmts = Read<Dictionary<string, string>>("visuals", "materials.json") ?? [];
-        var files = report.Meshes.Where(m => m.Texture != null && !m.Glass).Select(m => m.Texture!)
+                var files = report.Meshes.Where(m => m.Texture != null && !m.Glass).Select(m => m.Texture!)
             .Concat(report.Sky?.Values.ToArray() ?? []).Distinct(StringComparer.OrdinalIgnoreCase);
         var pictures = files.Select(file =>
         {
-            var materials = report.Meshes.Where(m => m.Texture == file).Select(m => m.Material).Distinct().ToArray();
-            return new
-            {
-                file, flagged = Flagged(file) || materials.Any(Flagged),
-                vmts = materials.Select(m => new { name = m, text = vmts.GetValueOrDefault(m) }).ToArray(),
-            };
+            var materials = report.Meshes.Where(m => m.Texture == file).Select(m => m.Material);
+            return new { file, flagged = Flagged(file) || materials.Any(Flagged) };
         }).OrderByDescending(p => p.flagged).ThenBy(p => p.file, StringComparer.OrdinalIgnoreCase).ToList();
         return new
         {
             pictures,
-            models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, flagged = Flagged(m.Material) })
+            materials = Read<List<MaterialNote>>("visuals", "materials-v2.json") ?? [],
+            models = report.Meshes.Select(m => new { name = m.Name, material = m.Material, prop = m.Places != null, seeThrough = m.Glass || m.AlphaMode != "OPAQUE", flagged = Flagged(m.Material) })
                 .OrderByDescending(m => m.flagged).ThenByDescending(m => m.prop).ToList(),
-            parts = Read<List<SpecialPart>>("collision", "parts.json") ?? [],
+            parts = (Read<List<SpecialPart>>("collision", "parts.json") ?? []).Select(p => new
+            {
+                p.Key, p.Name, p.Position, p.Size, p.Velocity, p.CanCollide, p.Corners,
+                light = p.Light is { } l ? new { l.Brightness, l.Range, color = new int[] { l.Color.R, l.Color.G, l.Color.B } } : null,
+            }),
             edits = Read<Edits>("upload", "edits.json") ?? new Edits(),
             names = Read<Dictionary<string, string>>("upload", "names.json") ?? [],
             skip = File.Exists(Folder("upload", "skip.txt")) ? File.ReadAllLines(Folder("upload", "skip.txt")) : null,
@@ -286,10 +287,28 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         ];
         OutputDirectory.Open(VisualFolder, overwrite: true).Write("coverage.txt", Encoding.UTF8.GetBytes(string.Join('\n', lines.Distinct())));
         using var assets = AssetFileSystem.ForCounterStrikeSource(GameLocator.Resolve(null), [], Bsp.Parse(File.ReadAllBytes(BspFile)).Pakfile);
-        var vmts = visual.Meshes.Select(m => m.Material).Distinct().ToDictionary(m => m,
-            m => assets.TryRead($"materials/{m}.vmt") is { } a ? Encoding.UTF8.GetString(a.Data) : "Not found.");
-        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials.json", JsonSerializer.SerializeToUtf8Bytes(vmts));
+        var special = visual.Meshes.Select(m => m.Material).Distinct().Order().Select(m => Describe(assets, m)).Where(m => m.Notes.Count > 0);
+        OutputDirectory.Open(VisualFolder, overwrite: true).Write("materials-v2.json",
+            JsonSerializer.SerializeToUtf8Bytes(special, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         return 0;
+    }
+
+    private sealed record MaterialNote(string Name, List<string> Notes, string Text);
+
+    private static MaterialNote Describe(AssetFileSystem assets, string material)
+    {
+        if (assets.TryRead($"materials/{material}.vmt") is not { } asset)
+            return new(material, ["No .vmt file found: flat colour."], "");
+        var text = Encoding.UTF8.GetString(asset.Data);
+        try
+        {
+            var vmt = Vmt.Parse(text, p => assets.TryRead(p) is { } a ? Encoding.UTF8.GetString(a.Data) : null);
+            return new(material, vmt.Notes(text, p => assets.TryRead(p) != null), text);
+        }
+        catch (Exception e) when (e is InvalidDataException or FileNotFoundException)
+        {
+            return new(material, ["This .vmt could not be read: flat colour."], text);
+        }
     }
 
     private async Task<int> OpenUse()

@@ -18,6 +18,29 @@ public sealed record Vmt(string Shader, IReadOnlyDictionary<string, string> Para
     public bool SelfIllum => IsSet("$selfillum");
     public string? SurfaceProperty => Get("$surfaceprop");
 
+    /// <summary>What this material does beyond showing one picture, and what Roblox gets instead. Empty for a plain one.</summary>
+    public List<string> Notes(string text, Func<string, bool> exists)
+    {
+        var notes = new List<string>();
+        var water = Shader.Equals("water", StringComparison.OrdinalIgnoreCase) || IsSet("%compilewater");
+        var refract = Shader.Equals("refract", StringComparison.OrdinalIgnoreCase);
+        if (Get("$basetexture") is { } reference)
+        {
+            if (!exists(TexturePath(reference))) notes.Add($"Its picture {TexturePath(reference)} is missing: flat colour.");
+        }
+        else if (!water && !refract) notes.Add(Get("$color") is null ? "Has no picture: flat colour." : "Plain colour with no picture: reproduced.");
+        if (water) notes.Add("Water: see-through colour. No waves or reflections.");
+        if (refract) notes.Add("Refracting glass: tinted see-through. No distortion.");
+        if (IsSet("$additive")) notes.Add("Additive light: dark areas are made see-through to imitate it.");
+        if (SelfIllum) notes.Add("Glows in CS:S: the picture shows, the glow does not.");
+        if (Shader.Equals("unlitgeneric", StringComparison.OrdinalIgnoreCase)) notes.Add("Ignores lighting in CS:S: Roblox lights it normally.");
+        if (Shader.Equals("modulate", StringComparison.OrdinalIgnoreCase)) notes.Add("Darkens what is behind it: not reproduced.");
+        if (Get("$basetexture2") != null) notes.Add("Blends two pictures: only the first is used.");
+        if (text.Contains("animatedtexture", StringComparison.OrdinalIgnoreCase)) notes.Add("Animated: first frame only.");
+        if (text.Contains("texturescroll", StringComparison.OrdinalIgnoreCase)) notes.Add("Scrolling: stays still.");
+        return notes;
+    }
+
     /// <summary>Texture references as asset paths ("materials/….vtf").</summary>
     public IEnumerable<(string Parameter, string Path)> Textures() =>
         from key in TextureKeys
