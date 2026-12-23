@@ -1,0 +1,74 @@
+using System.Net;
+using Studshift.Core.Geometry;
+using Studshift.Core.Roblox;
+
+namespace Studshift.Tests;
+
+public class AppTests
+{
+    [Fact]
+    public void CoverageNamesWhatIsNotPorted()
+    {
+        static MapEntity Entity(string name) => new([new("classname", name)]);
+        var lines = Coverage.Entities([Entity("env_fire"), Entity("env_fire"), Entity("light"), Entity("func_door")]);
+        Assert.Equal(["2 x env_fire: fire is not ported", "1 x func_door: doors do not move"], lines);
+    }
+
+    [Fact]
+    public void MeshIdsAreReadOnlyForTheAskedUpload()
+    {
+        string[] log =
+        [
+            "x [FLog::CreatorOutput] STUDSHIFT_MESHES 7 11,12",
+            "x [FLog::CreatorOutput] STUDSHIFT_MESHES 8 99",
+            "x [FLog::CreatorOutput] STUDSHIFT_MESHES 7 12,13\r",
+            "x [FLog::Other] STUDSHIFT_MESHES 7 55",
+        ];
+        Assert.Equal([11L, 12L, 13L], MapUpload.MeshIds(log, 7));
+    }
+
+    [Fact]
+    public async Task ModerationStopsUploadingAtOnce()
+    {
+        var tried = 0;
+        UploadItem[] items = [new("Image", "a", "a.png", "image/png", [1]), new("Image", "b", "b.png", "image/png", [2])];
+        var failures = await MapUpload.RunAsync(items, [], _ => true,
+            _ => { tried++; throw new OpenCloudException("403 User is moderated"); }, _ => { });
+        Assert.Equal(1, tried);
+        Assert.Single(failures);
+    }
+
+    [Fact]
+    public async Task ThePageNeedsTheKeyInItsAddress()
+    {
+        var home = Path.Combine(Path.GetTempPath(), "studshift-app-" + Guid.NewGuid().ToString("N"));
+        var console = (Console.Out, Console.Error);
+        using var stop = new CancellationTokenSource();
+        var started = new TaskCompletionSource<string>();
+        var server = new App(_ => Task.FromResult(0), home).Serve(null, stop.Token, browser: false, started.SetResult);
+        try
+        {
+            var url = new Uri(await started.Task);
+            using var http = new HttpClient();
+            var root = url.GetLeftPart(UriPartial.Authority);
+            Assert.Contains("<title>Studshift</title>", await http.GetStringAsync(url));
+            Assert.Equal(HttpStatusCode.Forbidden, (await http.GetAsync(root + "/state")).StatusCode);
+            // The key in the address is not enough to change anything: another page could send that.
+            Assert.Equal(HttpStatusCode.Forbidden, (await http.PostAsync(root + "/build" + url.Query, null)).StatusCode);
+
+            http.DefaultRequestHeaders.Add("X-Token", url.Query[3..]);
+            var bad = await http.PostAsync(root + "/map?name=..%2Fevil.bsp", new ByteArrayContent([1]));
+            Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+            (await http.PostAsync(root + "/map?name=surf_x.bsp", new ByteArrayContent([1]))).EnsureSuccessStatusCode();
+            Assert.Contains("\"map\":\"surf_x\"", await http.GetStringAsync(root + "/state"));
+        }
+        finally
+        {
+            stop.Cancel();
+            await server;
+            Console.SetOut(console.Out);
+            Console.SetError(console.Error);
+            if (Directory.Exists(home)) Directory.Delete(home, true);
+        }
+    }
+}

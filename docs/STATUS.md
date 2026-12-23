@@ -8,6 +8,12 @@ Bonuses 1 and 2 fixed in out/surf_nova14, not yet play tested. On 2026-12-22 the
 turn in finish.lua. Not separately confirmed: full play test on surf_nova10, water, every
 see-through texture.
 
+## Desktop app (2026-12-22)
+`studshift.exe` with no arguments, or a .bsp dropped on it, opens a local page. Tried on
+surf_aircontrol up to the picture check; upload and Open Use from the page are untried.
+Data goes to `Documents\Studshift\<map>`. Known: four angled push triggers on surf_aircontrol are
+boxed into blocks reaching 40.8 studs too far (reported in the warnings; also 14 studs on surf_insects).
+
 ## Verified by the user
 - surf_insects (KSF tier 5) completed in Roblox at 1/14.25 scale; its 72 images and 248 meshes are Open Use.
 - surf_nova collision plays well, no bumps, bonuses work (surf_nova6).

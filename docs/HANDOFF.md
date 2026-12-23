@@ -14,6 +14,12 @@ asset-permissions write). Studio log lines are cut near 1,000 characters.
 Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance textures may be absent;
 46 flat meshes and water unverified in Roblox.
 
+## Desktop app (2026-12-22)
+`src/Studshift.Cli/App.cs` + `app.html`: a localhost page that runs the ordinary commands.
+Build it with `scripts/publish.ps1` (output `dist/studshift`, BSPSource beside the exe).
+It does not apply `--replace`, so the flagged surf_insects `side 2 s` picture must be unticked.
+Next: fix the oversized boxed boosters (surf_aircontrol brushes 1434-1437), then particles and glow.
+
 ## surf_insects (2026-12-22, not yet tested)
 Outputs `out/insects3`, `insects_visuals3`, `insects_upload` (all uploaded; Open Use pending the
 mesh IDs). Added: stage start/finish zones, `_start`/`_end` courses, `SetVelocity` for scripted

@@ -66,7 +66,7 @@ public static class MapUpload
 
     /// <summary>
     /// Uploads what is not in <paramref name="ids"/> yet. <paramref name="saved"/> runs after every asset so no ID is lost.
-    /// Stops after three failures in a row. Returns the failures.
+    /// Stops after three failures in a row, or at once if the account is moderated. Returns the failures.
     /// </summary>
     public static async Task<List<string>> RunAsync(
         IEnumerable<UploadItem> items, Dictionary<string, long> ids, Func<UploadItem, bool?> confirm,
@@ -89,7 +89,7 @@ public static class MapUpload
             catch (Exception e) when (e is OpenCloudException or HttpRequestException)
             {
                 failures.Add($"{item.Label}: {e.Message}");
-                if (++inARow == 3) break;
+                if (++inARow == 3 || e.Message.Contains("moderat", StringComparison.OrdinalIgnoreCase)) break;
             }
         }
         return failures;
@@ -114,6 +114,15 @@ public static class MapUpload
                     break;
             }
         }
+    }
+
+    /// <summary>The mesh IDs finish.lua printed to a Studio log, for the upload whose first model is <paramref name="model"/>.</summary>
+    public static long[] MeshIds(IEnumerable<string> log, long model)
+    {
+        var mark = $"STUDSHIFT_MESHES {model} ";
+        return [.. log.Where(l => l.Contains("CreatorOutput") && l.Contains(mark))
+            .SelectMany(l => l[(l.IndexOf(mark, StringComparison.Ordinal) + mark.Length)..].Trim().Split(','))
+            .Select(t => long.TryParse(t, out var id) ? id : 0).Where(id => id > 0).Distinct()];
     }
 
     public static string Script(string mapName, UploadPlan plan, IReadOnlyDictionary<string, long> ids)
@@ -274,7 +283,7 @@ public static class MapUpload
             	end
             end
             for n = 1, #listed, 40 do
-            	print("STUDSHIFT_MESHES " .. table.concat(listed, ",", n, math.min(n + 39, #listed)))
+            	print("STUDSHIFT_MESHES {{models.FirstOrDefault()}} " .. table.concat(listed, ",", n, math.min(n + 39, #listed)))
             end
 
             """;

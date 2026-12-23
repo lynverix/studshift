@@ -95,7 +95,11 @@ public static class CollisionExporter
                 invalid++;
                 continue;
             }
-            protrusion = Math.Max(protrusion, PartDecomposer.Protrusion(faces, parts));
+            var reach = PartDecomposer.Protrusion(faces, parts);
+            protrusion = Math.Max(protrusion, reach);
+            // Only the boxing above reaches this far: say so, because the trigger now fires outside its old shape.
+            if (category == "Triggers" && reach > 1)
+                warnings.Add($"Brush {brush.Id} ({naming?.Zone(brush.Entity) ?? "booster"}) is one box reaching {reach:0.#} studs beyond its original shape. Check it in game.");
             oversized += parts.Count(p => Math.Max(p.Size.X, Math.Max(p.Size.Y, p.Size.Z)) > MaxPartSize);
 
             var style = Styles[category];

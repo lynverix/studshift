@@ -16,7 +16,7 @@ const string Usage = """
       map inspect <map.bsp|map.vmf>
       map decompile <map.bsp> --output <dir>
       studio-test --output <dir>
-      upload --visuals <dir> --output <dir> [--ask|--all|--open-use [--mesh-ids <id>,...]] [--skip <text>[,<text>]] [--glass roblox|texture]
+      upload --visuals <dir> --output <dir> [--ask|--all|--open-use [--mesh-ids <id>,...] [--yes]] [--skip <text>[,<text>]] [--skip-file <file>] [--cache <file>] [--glass roblox|texture]
       visuals <map.bsp> --output <dir> [--scale <n>] [--game <dir>] [--assets <dir>] [--replace <dir>] [--overwrite]
       convert <map.bsp|map.vmf> --output <dir> [--scale 1/16|source2roblox|<n>[,<n>...]] [--game <dir>] [--assets <dir>] [--overwrite]
               [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting] [--xml]
@@ -35,6 +35,8 @@ const string Usage = """
     Output directories must be new, empty, or created by Studshift. VMFs are never overwritten;
     other Studshift outputs are replaced only with --overwrite.
     convert currently exports collision geometry, volumes and entity metadata; not visuals or props.
+
+    Run studshift with no arguments, or drop a .bsp on it, to use it in the browser.
     """;
 
 using var cancel = new CancellationTokenSource();
@@ -44,10 +46,15 @@ Console.CancelKeyPress += (_, e) =>
     cancel.Cancel();
 };
 
-try
+var map = args is [var only] && only.EndsWith(".bsp", StringComparison.OrdinalIgnoreCase) && File.Exists(only) ? only : null;
+return args.Length == 0 || map != null ? await new App(Run).Serve(map, cancel.Token) : await Run(args);
+
+async Task<int> Run(string[] args)
 {
+  try
+  {
     var cli = new Arguments(args);
-    if (args.Length == 0 || cli.Flag("help"))
+    if (cli.Flag("help"))
     {
         Console.WriteLine(Usage);
         return 0;
@@ -82,6 +89,7 @@ catch (Exception e) when (e is IOException or InvalidDataException or Unauthoriz
 {
     Console.Error.WriteLine($"Error: {e.Message}");
     return 1;
+}
 }
 
 int Games(Arguments cli)
@@ -159,6 +167,10 @@ async Task<int> Upload(Arguments cli)
     var meshIds = cli.Option("mesh-ids")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
         .Select(t => long.TryParse(t, out var id) ? id : throw new UsageException($"Not an asset ID: {t}")).ToArray() ?? [];
     var skip = cli.Option("skip")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    if (cli.Option("skip-file") is { } skipFile)
+        skip = [.. skip ?? [], .. File.ReadAllLines(skipFile).Where(l => l.Length > 0)];
+    var shared = cli.Option("cache");
+    var yes = cli.Flag("yes");
     var glass = cli.Option("glass")?.ToLowerInvariant() ?? "roblox";
     cli.End();
     if (ask && all) throw new UsageException("Choose --ask or --all.");
@@ -167,7 +179,7 @@ async Task<int> Upload(Arguments cli)
     var report = JsonSerializer.Deserialize<VisualReport>(File.ReadAllText(Path.Combine(visuals, "visuals.json")))!;
     var mapName = Path.GetFileNameWithoutExtension(Directory.GetFiles(visuals, "*.gltf").Single());
     var plan = MapUpload.Plan(visuals, report, mapName, glass == "texture", skip);
-    var cacheFile = Path.Combine(Path.GetFullPath(path), "uploads.json");
+    var cacheFile = shared != null ? Path.GetFullPath(shared) : Path.Combine(Path.GetFullPath(path), "uploads.json");
     var ids = File.Exists(cacheFile) ? JsonSerializer.Deserialize<Dictionary<string, long>>(File.ReadAllText(cacheFile))! : [];
     var pending = plan.Items.Where(i => !ids.ContainsKey(i.Key)).ToList();
 
@@ -175,7 +187,7 @@ async Task<int> Upload(Arguments cli)
     Console.WriteLine($"{pending.Count(i => i.AssetType == "Image")} images and {pending.Count(i => i.AssetType == "Model")} models to upload, "
         + $"{plan.Items.Count() - pending.Count} already uploaded.");
     report.NotApplied?.ForEach(n => Console.WriteLine($"Not applied: {n}"));
-    if (openUse) return await OpenUse(plan, ids, meshIds);
+    if (openUse) return await OpenUse(plan, ids, meshIds, yes);
     if (!ask && !all)
     {
         Console.WriteLine("Nothing was uploaded. Use --ask to choose each asset, or --all.");
@@ -183,6 +195,7 @@ async Task<int> Upload(Arguments cli)
     }
 
     var output = OutputDirectory.Open(path, overwrite: true, visuals);
+    var cache = shared is null ? output : OutputDirectory.Open(Path.GetDirectoryName(cacheFile)!, overwrite: true);
     var failures = new List<string>();
     if (pending.Count > 0)
     {
@@ -203,7 +216,7 @@ async Task<int> Upload(Arguments cli)
                 item.ContentType, item.Data, user, cancel.Token),
             item =>
             {
-                output.Write("uploads.json", JsonSerializer.SerializeToUtf8Bytes(ids, new JsonSerializerOptions { WriteIndented = true }));
+                cache.Write(Path.GetFileName(cacheFile), JsonSerializer.SerializeToUtf8Bytes(ids, new JsonSerializerOptions { WriteIndented = true }));
                 Console.WriteLine($"Uploaded {item.Label}: {ids[item.Key]}");
             });
     }
@@ -216,7 +229,7 @@ async Task<int> Upload(Arguments cli)
 }
 
 // Only what this map already uploaded. Models stay private; the meshes inside them are what a game loads.
-async Task<int> OpenUse(UploadPlan plan, Dictionary<string, long> ids, long[] meshIds)
+async Task<int> OpenUse(UploadPlan plan, Dictionary<string, long> ids, long[] meshIds, bool yes)
 {
     long[] Uploaded(IEnumerable<UploadItem> items) => [.. items.Where(i => ids.ContainsKey(i.Key)).Select(i => ids[i.Key]).Distinct()];
     var (images, models) = (Uploaded(plan.Images), Uploaded(plan.Models.Select(m => m.Item)));
@@ -224,7 +237,7 @@ async Task<int> OpenUse(UploadPlan plan, Dictionary<string, long> ids, long[] me
 
     Console.Write($"Make {images.Length} images and the meshes of {models.Length} models usable by everyone? "
         + "This cannot be undone. Type yes: ");
-    if (Console.ReadLine()?.Trim() != "yes")
+    if (!yes && Console.ReadLine()?.Trim() != "yes")
     {
         Console.WriteLine("Nothing changed.");
         return 0;
@@ -488,7 +501,7 @@ sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
 
 sealed class Arguments
 {
-    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "xml", "ask", "all", "open-use"];
+    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "xml", "ask", "all", "open-use", "yes"];
     private readonly Queue<string> _positional = new();
     private readonly Dictionary<string, string?> _options = new(StringComparer.OrdinalIgnoreCase);
 

@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Studshift.Core\Studshift.Core.csproj" />
+    <EmbeddedResource Include="app.html" LogicalName="app.html" />
   </ItemGroup>
 
   <PropertyGroup>
