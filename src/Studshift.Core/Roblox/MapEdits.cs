@@ -3,13 +3,14 @@ using Studshift.Core.Geometry;
 namespace Studshift.Core.Roblox;
 
 /// <summary>A part as the converter made it. Values are in studs, in Roblox axes.</summary>
-public sealed record SpecialPart(string Key, string Name, double[] Position, double[] Size, double[]? Velocity, bool CanCollide, double[][] Corners, RobloxLight? Light = null);
+public sealed record SpecialPart(string Key, string Name, double[] Position, double[] Size, double[]? Velocity, bool CanCollide, double[][] Corners, RobloxLight? Light = null, RobloxParticles? Particles = null);
 
 /// <summary>What the user changed about one part; null keeps the converter's value.</summary>
 public sealed record PartEdit(string? Name = null, double[]? Position = null, double[]? Size = null, double[]? Velocity = null, bool? CanCollide = null,
-    double? Brightness = null, double? Range = null, string? Color = null);
+    double? Brightness = null, double? Range = null, string? Color = null,
+    double? Rate = null, double? ParticleSize = null);
 
-public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double LightBrightness = 1, double LightRange = 1);
+public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double LightBrightness = 1, double LightRange = 1, double ParticleAmount = 1);
 
 public static class MapEdits
 {
@@ -35,8 +36,10 @@ public static class MapEdits
                     // Keyed in Source units, so an edit survives a rebuild at another scale.
                     var at = part.Position * (1 / scale);
                     var key = FormattableString.Invariant($"{node.Name}@{Math.Round(at.X)},{Math.Round(at.Y)},{Math.Round(at.Z)}");
+                    var spray = node.Children.FindIndex(c => c.Particles != null);
+                    var particles = spray < 0 ? null : node.Children[spray].Particles;
                     found.Add(new(key, node.Name, Array(part.Position), Array(part.Size), node.Velocity is { } v ? Array(v) : null,
-                        node.CanCollide, [.. part.Corners().Select(c => Array(c).Select(n => Math.Round(n, 2)).ToArray())], light));
+                        node.CanCollide, [.. part.Corners().Select(c => Array(c).Select(n => Math.Round(n, 2)).ToArray())], light, particles));
                     var edit = edits.Parts?.GetValueOrDefault(key);
                     if (light != null)
                     {
@@ -46,6 +49,17 @@ public static class MapEdits
                             Brightness = (edit?.Brightness ?? light.Brightness) * edits.LightBrightness,
                             Range = Math.Min(120, (edit?.Range ?? light.Range) * edits.LightRange),
                             Color = Rgb(edit?.Color) ?? light.Color,
+                        });
+                    }
+                    if (particles != null)
+                    {
+                        var child = node.Children[spray];
+                        var grow = edit?.ParticleSize ?? 1;
+                        node.Children[spray] = Copy(child, child.Name, child.Part, child.Velocity, child.CanCollide, null, particles with
+                        {
+                            Rate = Math.Clamp((edit?.Rate ?? particles.Rate) * edits.ParticleAmount, 0, 500),
+                            StartSize = particles.StartSize * grow, EndSize = particles.EndSize * grow,
+                            Color = Rgb(edit?.Color) ?? particles.Color,
                         });
                     }
                     if (edit != null)
@@ -65,11 +79,11 @@ public static class MapEdits
     private static double[] Array(Vec3 v) => [v.X, v.Y, v.Z];
     private static Vec3? Vector(double[]? v) => v is [var x, var y, var z] ? new Vec3(x, y, z) : null;
 
-    private static RobloxInstance Copy(RobloxInstance from, string name, RobloxPart? part, Vec3? velocity, bool collide, RobloxLight? light)
+    private static RobloxInstance Copy(RobloxInstance from, string name, RobloxPart? part, Vec3? velocity, bool collide, RobloxLight? light, RobloxParticles? particles = null)
     {
         var copy = new RobloxInstance(from.ClassName, name)
         {
-            Part = part, Velocity = velocity, CanCollide = collide, Light = light, Source = from.Source, Anchored = from.Anchored,
+            Part = part, Velocity = velocity, CanCollide = collide, Light = light, Particles = particles, Source = from.Source, Anchored = from.Anchored,
             Shape = from.Shape, Transparency = from.Transparency, Color = from.Color,
         };
         copy.Attributes.AddRange(from.Attributes);

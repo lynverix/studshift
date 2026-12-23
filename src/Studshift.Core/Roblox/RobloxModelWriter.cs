@@ -12,6 +12,7 @@ public sealed class RobloxInstance(string className, string name)
     public RobloxPart? Part { get; init; }
     public Vec3? Velocity { get; init; }
     public RobloxLight? Light { get; init; }
+    public RobloxParticles? Particles { get; init; }
     public string? Source { get; init; }
     public bool Anchored { get; init; } = true;
     public int? Shape { get; init; }
@@ -103,9 +104,41 @@ public static class RobloxModelWriter
             }
         }
 
+        if (instance.Particles is { } particles)
+            foreach (var (name, value) in ParticleExport.Properties(particles)) Particle(xml, name, value);
+
         xml.WriteEndElement();
         foreach (var child in instance.Children) WriteItem(xml, child, ref referent);
         xml.WriteEndElement();
+    }
+
+    private static void Particle(XmlWriter xml, string name, object value)
+    {
+        static string All(params double[] values) => string.Concat(values.Select(v => Number(v) + " "));
+        switch (value)
+        {
+            case double number: Property(xml, "float", name, Number(number)); break;
+            case uint token: Property(xml, "token", name, token.ToString()); break;
+            case NumberRange range: Property(xml, "NumberRange", name, All(range.Min, range.Max)); break;
+            case NumberSequence sequence:
+                Property(xml, "NumberSequence", name, string.Concat(sequence.Points.Select(p => All(p.Time, p.Value, 0))));
+                break;
+            case ColorSequence { Color: var (r, g, b) }:
+                Property(xml, "ColorSequence", name, All(0, r / 255.0, g / 255.0, b / 255.0, 0) + All(1, r / 255.0, g / 255.0, b / 255.0, 0));
+                break;
+            default:
+                xml.WriteStartElement(value is string ? "Content" : value is Vector2 ? "Vector2" : "Vector3");
+                xml.WriteAttributeString("name", name);
+                if (value is string url) xml.WriteElementString("url", url);
+                else if (value is Vector2 two)
+                {
+                    xml.WriteElementString("X", Number(two.X));
+                    xml.WriteElementString("Y", Number(two.Y));
+                }
+                else Vector(xml, (Vec3)value);
+                xml.WriteEndElement();
+                break;
+        }
     }
 
     private static void Vector(XmlWriter xml, Vec3 v)

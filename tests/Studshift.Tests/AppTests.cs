@@ -11,7 +11,7 @@ public class AppTests
     {
         static MapEntity Entity(string name) => new([new("classname", name)]);
         var lines = Coverage.Entities([Entity("env_fire"), Entity("env_fire"), Entity("light"), Entity("func_door")]);
-        Assert.Equal(["2 x env_fire: fire is not ported", "1 x func_door: doors do not move"], lines);
+        Assert.Equal(["2 x env_fire: fire is approximated", "1 x func_door: doors do not move"], lines);
     }
 
     [Fact]

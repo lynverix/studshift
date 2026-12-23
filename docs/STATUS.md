@@ -10,7 +10,7 @@ see-through texture.
 
 ## Desktop app (2026-12-22)
 Later the same day: 3D preview, part editing, renaming, VMT text and light sliders added (checked on surf_aircontrol).
-Particles, glow and light baking are not built. Data folder is now `Documents\Studshift Maps`.
+Glow and light baking are not built. Data folder is now `Documents\Studshift Maps`.
 `studshift.exe` with no arguments, or a .bsp dropped on it, opens a local page. Tried on
 surf_aircontrol up to the picture check; upload and Open Use from the page are untried.
 Data goes to `Documents\Studshift\<map>`. Known: four angled push triggers on surf_aircontrol are
@@ -79,3 +79,10 @@ No git commits. `out/` holds generated output.
 - Builds also write .rbxl. "Open in Studio" opens a fresh copy from the map folder places/.
 - Optional: a local Studio plugin runs finish.lua when the place opens. Not yet tried in Studio, nor is opening the .rbxl.
 - InsertService:LoadAsset needs the model owned by the signed-in account: with an alt key, run the script signed into the alt.
+
+## Particles
+- Dust, smoke volumes and stacks, steam, fire, sparks, precipitation and info_particle_system become ParticleEmitters using Roblox built-in textures (`ParticleExport`).
+- Approximations: .pcf files are not read (effect guessed from its name); dust mote size and rain/snow density are estimates; smokestack wind is ignored.
+- Preview: animated particles on every tab with the 3D view except a single model; amount, size and colour are editable.
+- Checked on surf_nova in the preview (31 emitters). Not seen in Studio yet.
+- `STUDSHIFT_NO_BROWSER=1` starts the app without opening a browser.

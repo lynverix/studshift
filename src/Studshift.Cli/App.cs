@@ -16,7 +16,7 @@ using Studshift.Core.Roblox;
 public sealed partial class App(Func<string[], Task<int>> run, string? home = null)
 {
     // Change the number to make every map build again. It is the last file a build writes.
-    private const string MaterialsFile = "materials-v10.json";
+    private const string MaterialsFile = "materials-v11.json";
     private readonly string _home = Path.GetFullPath(home ?? Environment.GetEnvironmentVariable("STUDSHIFT_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Studshift Maps"));
     private readonly string _token = System.Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -284,6 +284,11 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             {
                 p.Key, p.Name, p.Position, p.Size, p.Velocity, p.CanCollide, p.Corners,
                 light = p.Light is { } l ? new { l.Brightness, l.Range, l.Angle, color = new int[] { l.Color.R, l.Color.G, l.Color.B } } : null,
+                particles = p.Particles is { } e ? new
+                {
+                    e.Style, e.Rate, e.LifeMin, e.LifeMax, e.SpeedMin, e.SpeedMax, e.StartSize, e.EndSize, e.Opacity, e.Spread, e.Fall,
+                    color = new int[] { e.Color.R, e.Color.G, e.Color.B },
+                } : null,
             }),
             edits = Read<Edits>("upload", "edits.json") ?? new Edits(),
             names = Read<Dictionary<string, string>>("upload", "names.json") ?? [],

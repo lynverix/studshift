@@ -47,7 +47,7 @@ Console.CancelKeyPress += (_, e) =>
 };
 
 var map = args is [var only] && only.EndsWith(".bsp", StringComparison.OrdinalIgnoreCase) && File.Exists(only) ? only : null;
-return args.Length == 0 || map != null ? await new App(Run).Serve(map, cancel.Token) : await Run(args);
+return args.Length == 0 || map != null ? await new App(Run).Serve(map, cancel.Token, browser: Environment.GetEnvironmentVariable("STUDSHIFT_NO_BROWSER") != "1") : await Run(args);
 
 async Task<int> Run(string[] args)
 {
@@ -443,6 +443,9 @@ async Task<int> Convert(Arguments cli, string input)
             root.Children.Add(LightingExport.Script(sunAndSky = LightingExport.Read(map, new CoordinateTransform(scale))));
             var (lights, lamps) = LightExport.Export(map, new CoordinateTransform(scale));
             if (lights != null) root.Children.Add(lights);
+            var (emitters, effects) = ParticleExport.Export(map, new CoordinateTransform(scale));
+            if (emitters != null) root.Children.Add(emitters);
+            Console.WriteLine($"Particles: {effects} map effects -> {emitters?.Children.Count ?? 0} emitters");
             Console.WriteLine($"Lights: {lamps} map lights -> {lights?.Children.Count ?? 0} Roblox lights");
         }
         var special = MapEdits.Apply(root, scale, edits);

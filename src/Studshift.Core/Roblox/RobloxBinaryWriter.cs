@@ -10,12 +10,18 @@ namespace Studshift.Core.Roblox;
 /// </summary>
 public static class RobloxBinaryWriter
 {
-    private enum Type : byte { String = 0x01, Bool = 0x02, Float = 0x04, Color3 = 0x0C, Vector3 = 0x0E, CFrame = 0x10, Enum = 0x12, Color3uint8 = 0x1A }
+    private enum Type : byte { String = 0x01, Bool = 0x02, Float = 0x04, Color3 = 0x0C, Vector3 = 0x0E, CFrame = 0x10, Enum = 0x12,
+        Vector2 = 0x0D, NumberSequence = 0x15, ColorSequence = 0x16, NumberRange = 0x17, Color3uint8 = 0x1A }
 
     private sealed record Property(string Name, Type Type, Func<RobloxInstance, object?> Get, object? Default = null);
 
     private static readonly Property[] Properties =
     [
+        .. Emitter("Texture", Type.String), .. Emitter("Color", Type.ColorSequence), .. Emitter("Size", Type.NumberSequence),
+        .. Emitter("Transparency", Type.NumberSequence), .. Emitter("Lifetime", Type.NumberRange), .. Emitter("Speed", Type.NumberRange),
+        .. Emitter("Rate", Type.Float), .. Emitter("SpreadAngle", Type.Vector2), .. Emitter("Acceleration", Type.Vector3),
+        .. Emitter("LightEmission", Type.Float), .. Emitter("LightInfluence", Type.Float), .. Emitter("EmissionDirection", Type.Enum),
+        .. Emitter("Orientation", Type.Enum), .. Emitter("Squash", Type.NumberSequence),
         new("Name", Type.String, i => Utf8(NameFilter.Clean(i.Name))),
         new("AttributesSerialize", Type.String,
             i => i.Attributes.Count > 0 ? RobloxModelWriter.SerializeAttributes(i.Attributes) : null, Array.Empty<byte>()),
@@ -38,6 +44,16 @@ public static class RobloxBinaryWriter
         new("Color", Type.Color3, i => i.Light is { } l ? new Vec3(l.Color.R / 255.0, l.Color.G / 255.0, l.Color.B / 255.0) : null),
         new("Angle", Type.Float, i => i.Light?.Angle is { } angle ? (float)angle : null),
         new("Face", Type.Enum, i => i.Light?.Angle is null ? null : 5u),
+    ];
+
+    private static Property[] Emitter(string name, Type type) =>
+    [
+        new(name, type, i => i.Particles is not { } p ? null : ParticleExport.Properties(p)[name] switch
+        {
+            string text => Utf8(text),
+            double number => (float)number,
+            var value => value,
+        }),
     ];
 
     public static void Write(Stream stream, RobloxInstance root) => Write(stream, [root], services: false, lighting: null);
@@ -187,6 +203,34 @@ public static class RobloxBinaryWriter
                 break;
             case Type.Enum:
                 Interleaved(data, [.. values.Cast<uint>()]);
+                break;
+            case Type.Vector2:
+                Floats(data, values.Cast<Vector2>().Select(v => (float)v.X));
+                Floats(data, values.Cast<Vector2>().Select(v => (float)v.Y));
+                break;
+            case Type.NumberRange:
+                foreach (NumberRange range in values)
+                {
+                    data.Write((float)range.Min);
+                    data.Write((float)range.Max);
+                }
+                break;
+            case Type.NumberSequence:
+                foreach (NumberSequence sequence in values)
+                {
+                    data.Write(sequence.Points.Length);
+                    foreach (var (time, value) in sequence.Points)
+                        foreach (var v in (double[])[time, value, 0]) data.Write((float)v);
+                }
+                break;
+            case Type.ColorSequence:
+                foreach (ColorSequence sequence in values)
+                {
+                    var (r, g, blue) = sequence.Color;
+                    data.Write(2);
+                    foreach (var time in (double[])[0, 1])
+                        foreach (var v in (double[])[time, r / 255.0, g / 255.0, blue / 255.0, 0]) data.Write((float)v);
+                }
                 break;
             case Type.Color3uint8:
                 var colors = values.Cast<(byte R, byte G, byte B)>().ToList();

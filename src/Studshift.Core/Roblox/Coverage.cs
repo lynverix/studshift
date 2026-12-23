@@ -7,13 +7,16 @@ public static class Coverage
 {
     private static readonly (string Class, string Note)[] Notes =
     [
-        ("info_particle_system", "particles are not ported"),
-        ("env_smokestack", "smoke is not ported"),
-        ("env_steam", "steam is not ported"),
-        ("env_fire", "fire is not ported"),
-        ("func_dustmotes", "dust is not ported"),
-        ("func_dustcloud", "dust is not ported"),
-        ("func_precipitation", "rain and snow are not ported"),
+        ("info_particle_system", "particles are guessed from the effect name"),
+        ("env_smokestack", "smoke is approximated"),
+        ("env_steam", "steam is approximated"),
+        ("env_fire", "fire is approximated"),
+        ("func_dustmotes", "dust is approximated"),
+        ("func_dustcloud", "dust is approximated"),
+        ("func_smokevolume", "smoke is approximated"),
+        ("env_spark", "sparks are approximated"),
+        ("env_embers", "embers are not ported"),
+        ("func_precipitation", "rain and snow are approximated"),
         ("env_sprite", "glow sprites are not ported"),
         ("env_beam", "beams are not ported"),
         ("env_laser", "beams are not ported"),
