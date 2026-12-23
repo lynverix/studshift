@@ -14,6 +14,15 @@ asset-permissions write). Studio log lines are cut near 1,000 characters.
 Open: a TexturePack upload rate limit was hit, so some SurfaceAppearance textures may be absent;
 46 flat meshes and water unverified in Roblox.
 
+## surf_insects (2026-12-22, not yet tested)
+Outputs `out/insects3`, `insects_visuals3`, `insects_upload` (all uploaded; Open Use pending the
+mesh IDs). Added: stage start/finish zones, `_start`/`_end` courses, `SetVelocity` for scripted
+launches, opened doors and not-solid rotating brushes passable, odd boosters and zones as one box.
+**Account moderation warning:** `side 2 s.png` had a QR code (off-site link), asset 89460962588741;
+it is replaced by plain yellow. Before any upload, view every texture at full size for QR codes,
+links and rude content (thumbnails missed this), and never retry automatically after a refusal.
+`--skip "saddam,hic s"` applies to this map.
+
 ## surf_techslop (2026-12-22, not yet tested)
 Outputs `out/techslop3`, `techslop_visuals3`, `techslop_upload` at scale 1/14.25 (uploaded): at 1/16 a CS:S
 72-unit gap is 4.5 studs and the 5-stud StrafesNET player did not fit. Awaiting the user's test. Added: stage 1 start and

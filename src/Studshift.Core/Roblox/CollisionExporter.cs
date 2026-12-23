@@ -55,10 +55,13 @@ public static class CollisionExporter
         double protrusion = 0;
         var warnings = map.Warnings.ToList();
 
+        var doors = StrafesNetNaming.OpenedDoors(map);
         foreach (var brush in map.Brushes)
         {
             cancel.ThrowIfCancellationRequested();
             var (category, skipReason) = Classify(brush, isWater);
+            if (category == "Collision" && brush.Entity?.ClassName == "func_door" && doors.Contains(brush.Entity.Get("targetname") ?? ""))
+                category = "NonSolid";
             if (category is null)
             {
                 Count(skipped, skipReason!);
@@ -78,6 +81,15 @@ public static class CollisionExporter
             }
 
             var (kind, parts) = strategy(faces);
+            // Each piece of a split booster would boost again, and a zone should be one part: box those brushes.
+            if (parts.Count > 1 && category == "Triggers" && naming != null && naming.TriggerName(brush.Entity) is null
+                && (naming.Zone(brush.Entity) ?? (object?)StrafesNetNaming.Boost(brush.Entity) ?? StrafesNetNaming.Launch(brush.Entity)) != null)
+            {
+                var corners = faces.SelectMany(f => f.Vertices).ToList();
+                var low = new Vec3(corners.Min(v => v.X), corners.Min(v => v.Y), corners.Min(v => v.Z));
+                var high = new Vec3(corners.Max(v => v.X), corners.Max(v => v.Y), corners.Max(v => v.Z));
+                parts = [new RobloxPart(PartKind.Block, high - low, (low + high) * 0.5, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1))];
+            }
             if (parts.Count == 0)
             {
                 invalid++;
@@ -96,16 +108,17 @@ public static class CollisionExporter
             var pad = boost != null
                 && StrafesNetNaming.IsJumpPad(brush.Entity, (heights.Max() - heights.Min()) / transform.Scale + 1e-6);
             if (pad) boost += new Vec3(0, 0, StrafesNetNaming.JumpSpeed);
+            var launch = naming != null ? StrafesNetNaming.Launch(brush.Entity) : null;
             RobloxInstance Make(RobloxPart p, string name) => new(ClassName(p), name)
             {
                 Part = p, CanCollide = pad || style.Collide, Transparency = transparency, Color = (style.R, style.G, style.B),
                 // StrafesNET treats a part with a velocity as a booster.
-                Velocity = boost is { } speed ? transform.Point(speed) : null,
+                Velocity = (launch ?? boost) is { } speed ? transform.Point(speed) : null,
             };
 
             var name = $"Brush_{brush.Id}";
             var functional = naming?.TriggerName(brush.Entity) ?? naming?.Zone(brush.Entity)
-                ?? (boost != null ? "Booster" : null);
+                ?? (launch != null ? "SetVelocity" : boost != null ? "Booster" : null);
             if (functional is null && naming != null && category is "Collision" or "Nodraw" or "Clips" or "Props" && StrafesNetNaming.IsSurf(brush))
                 functional = "Surf";
             RobloxInstance instance;
@@ -220,6 +233,8 @@ public static class CollisionExporter
         if (className is "func_illusionary" or "func_dustmotes" or "func_dustcloud" or "func_precipitation" or "func_smokevolume")
             return ("NonSolid", null);
         if (className == "func_water_analog") return ("Water", null);
+        if (className == "func_rotating" && int.TryParse(brush.Entity!.Get("spawnflags"), out var flags) && (flags & 64) != 0)
+            return ("NonSolid", null);
         if (className == "func_brush" && brush.Entity!.Get("Solidity") == "1") return ("NonSolid", null);
 
         var materials = brush.Sides.Select(s => s.Material.Replace('\\', '/').ToLowerInvariant()).ToList();

@@ -149,6 +149,25 @@ public sealed partial class StrafesNetNaming
     public string? Zone(MapEntity? entity) =>
         entity is null || _shadowed.Contains(entity) ? null : _courses.GetValueOrDefault(entity) ?? ZoneName(entity);
 
+    // Without zones of its own, a staged map starts where stage 1 does and ends where the last stage does.
+    private void NameStages(MapModel map)
+    {
+        var stages = map.Entities.Where(e => e.ClassName.StartsWith("trigger_multiple", StringComparison.OrdinalIgnoreCase))
+            .Select(e => (Entity: e, Match: StageZone().Match(Filler().Replace(e.Get("targetname") ?? "", ""))))
+            .Where(z => z.Match.Success)
+            .Select(z => (z.Entity, Number: int.Parse(z.Match.Groups["number"].Value),
+                Start: z.Match.Groups["kind"].Value.Equals("start", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (stages.Count == 0) return;
+        if (!map.Entities.Any(e => ZoneName(e) == "MapStart"))
+            foreach (var zone in stages.Where(z => z.Start && z.Number == 1))
+                _courses[zone.Entity] = "MapStart";
+        var last = stages.Max(z => z.Number);
+        if (!map.Entities.Any(e => ZoneName(e) == "MapFinish") && stages.Any(z => z.Start && z.Number == 1))
+            foreach (var zone in stages.Where(z => !z.Start && z.Number == last && last > 1))
+                _courses[zone.Entity] = "MapFinish";
+    }
+
     // Staged maps start at stage 1, and name further courses "<author>_startzone" and "<author>_endzone".
     private void NameCourses(MapModel map)
     {
@@ -158,9 +177,7 @@ public sealed partial class StrafesNetNaming
             .Select(z => (z.Entity, Course: Filler().Replace(z.Match.Groups["course"].Value, "").ToLowerInvariant(),
                 Start: z.Match.Groups["kind"].Value.Equals("start", StringComparison.OrdinalIgnoreCase)))
             .ToList();
-        if (!map.Entities.Any(e => ZoneName(e) == "MapStart"))
-            foreach (var zone in zones.Where(z => z.Start && z.Course is "s1" or "stage1"))
-                _courses[zone.Entity] = "MapStart";
+        NameStages(map);
 
         var courses = zones.Where(z => z.Course != "map" && !StageCourse().IsMatch(z.Course)).GroupBy(z => z.Course)
             .Where(g => g.Any(z => z.Start) && g.Any(z => !z.Start)).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
@@ -205,6 +222,27 @@ public sealed partial class StrafesNetNaming
         double Part(double value) => Math.Round(value * speed[0], 4) + 0.0;
         return new Vec3(Part(Math.Cos(pitch) * Math.Cos(yaw)), Part(Math.Cos(pitch) * Math.Sin(yaw)), Part(-Math.Sin(pitch)));
     }
+
+    /// <summary>The speed, in Source units, that a trigger's script gives whoever touches it.</summary>
+    public static Vec3? Launch(MapEntity? entity)
+    {
+        if (entity?.ClassName is not ("trigger_multiple" or "trigger_once")) return null;
+        foreach (var (key, value) in entity.Properties)
+            if (key is "OnStartTouch" or "OnTrigger" && ScriptVelocity().Match(value) is { Success: true } m)
+            {
+                double Part(int i) => double.Parse(m.Groups[i].Value, CultureInfo.InvariantCulture);
+                return new Vec3(Part(1), Part(2), Part(3));
+            }
+        return null;
+    }
+
+    [GeneratedRegex(@"SetAbsVelocity\(\s*Vector\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)[\s,]+(-?[\d.]+)\s*\)")]
+    private static partial Regex ScriptVelocity();
+
+    /// <summary>Doors the map opens. StrafesNET cannot move them, so they are left passable.</summary>
+    public static HashSet<string> OpenedDoors(MapModel map) =>
+        map.Entities.SelectMany(e => e.Properties).Select(p => p.Value.Split(',', '\u001b'))
+            .Where(p => p.Length > 2 && p[1] is "Open" or "Toggle").Select(p => p[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Upward speed CS:S gives a jump, in units per second.</summary>
     public const double JumpSpeed = 301.993377;
@@ -287,8 +325,11 @@ public sealed partial class StrafesNetNaming
     [GeneratedRegex(@"(?:^|_)(?:s|stage|lvl|level)_?(\d{1,3})(?:_|$)", RegexOptions.IgnoreCase)]
     private static partial Regex Stage();
 
-    [GeneratedRegex("^(?<course>.+?)_?(?<kind>start|end)_?zone$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^(?<course>.+?)(?:_(?<kind>start|end)(?:_?zone)?|(?<kind>start|end)_?zone)$", RegexOptions.IgnoreCase)]
     private static partial Regex Course();
+
+    [GeneratedRegex(@"^(?:(?<kind>start|end)(?:s|stage)(?<number>\d{1,3})|(?:s|stage)(?<number>\d{1,3})(?<kind>start|end))$", RegexOptions.IgnoreCase)]
+    private static partial Regex StageZone();
 
     [GeneratedRegex(@"^(?:s|stage)\d+$")]
     private static partial Regex StageCourse();
