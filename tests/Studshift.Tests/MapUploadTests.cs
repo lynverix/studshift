@@ -92,6 +92,8 @@ public class MapUploadTests
         Assert.Contains("for _, id in { 101, 102 } do", script);
         Assert.Contains("missing == 0 and true", script);
         Assert.Contains("part.Size = size", script);
+        // Parts that look alike share one SurfaceAppearance, so Studio builds one texture pack for them.
+        Assert.Contains("surfaces[key]:Clone().Parent = part", script);
         Assert.Contains("part.CFrame = origin * CFrame.new(x, y, z) * turn", script);
         Assert.Contains("copy.CFrame = origin * CFrame.new(table.unpack(c)) * turn", script);
 

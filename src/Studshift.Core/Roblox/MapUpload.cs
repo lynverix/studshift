@@ -152,6 +152,10 @@ public static class MapUpload
             -- Meshes uploaded through Open Cloud are stored turned half way round; this turns them back.
             local turn = CFrame.Angles(0, math.pi, 0)
 
+            -- Studio uploads a texture pack for each SurfaceAppearance it builds and limits how often,
+            -- so parts that look alike get copies of one.
+            local surfaces = {}
+
             local folder = Instance.new("Folder")
             folder.Name = "Visuals"
             local resized = 0
@@ -181,11 +185,15 @@ public static class MapUpload
             		else
             			-- A SurfaceAppearance is what makes see-through and tinted textures work.
             			local ok, problem = pcall(function()
-            				local surface = Instance.new("SurfaceAppearance")
-            				surface.ColorMap = texture
-            				surface.AlphaMode = if alphaMode == "OPAQUE" then Enum.AlphaMode.Overlay else Enum.AlphaMode.Transparency
-            				surface.Color = color
-            				surface.Parent = part
+            				local key = table.concat({ texture, alphaMode, color:ToHex() }, " ")
+            				if not surfaces[key] then
+            					local surface = Instance.new("SurfaceAppearance")
+            					surface.ColorMap = texture
+            					surface.AlphaMode = if alphaMode == "OPAQUE" then Enum.AlphaMode.Overlay else Enum.AlphaMode.Transparency
+            					surface.Color = color
+            					surfaces[key] = surface
+            				end
+            				surfaces[key]:Clone().Parent = part
             			end)
             			if not ok then
             				warn(part.Name, "SurfaceAppearance failed:", problem)
