@@ -17,6 +17,8 @@ public static class RobloxBinaryWriter
 
     private static readonly Property[] Properties =
     [
+        new("Contrast", Type.Float, i => i.Grade is { } g ? (float)g.Contrast : null),
+        new("Saturation", Type.Float, i => i.Grade is { } g ? (float)g.Saturation : null),
         .. Emitter("Texture", Type.String), .. Emitter("Color", Type.ColorSequence), .. Emitter("Size", Type.NumberSequence),
         .. Emitter("Transparency", Type.NumberSequence), .. Emitter("Lifetime", Type.NumberRange), .. Emitter("Speed", Type.NumberRange),
         .. Emitter("Rate", Type.Float), .. Emitter("SpreadAngle", Type.Vector2), .. Emitter("Acceleration", Type.Vector3),
@@ -63,7 +65,9 @@ public static class RobloxBinaryWriter
     {
         var workspace = new RobloxInstance("Workspace", "Workspace");
         workspace.Children.Add(model);
-        Write(stream, lighting is null ? [workspace] : [workspace, new RobloxInstance("Lighting", "Lighting")], services: true, lighting);
+        var sky = new RobloxInstance("Lighting", "Lighting");
+        if (lighting != null) sky.Children.Add(LightingExport.Grade(lighting.Punch));
+        Write(stream, lighting is null ? [workspace] : [workspace, sky], services: true, lighting);
     }
 
     private static void Write(Stream stream, RobloxInstance[] roots, bool services, RobloxLighting? lighting)
@@ -153,8 +157,8 @@ public static class RobloxBinaryWriter
         [
             ("Ambient", Type.Color3, Rgb(l.Ambient)), ("OutdoorAmbient", Type.Color3, Rgb(l.Ambient)),
             ("Brightness", Type.Float, (float)l.Brightness), ("ColorShift_Top", Type.Color3, Rgb(l.SunColor)),
-            ("ColorShift_Bottom", Type.Color3, default(Vec3)), ("EnvironmentDiffuseScale", Type.Float, 1f),
-            ("EnvironmentSpecularScale", Type.Float, 1f), ("ExposureCompensation", Type.Float, 0f), ("GlobalShadows", Type.Bool, true),
+            ("ColorShift_Bottom", Type.Color3, default(Vec3)), ("EnvironmentDiffuseScale", Type.Float, 0.4f),
+            ("EnvironmentSpecularScale", Type.Float, 0.2f), ("ExposureCompensation", Type.Float, 0f), ("GlobalShadows", Type.Bool, true),
             ("TimeOfDay", Type.String, Utf8(time)), ("GeographicLatitude", Type.Float, (float)l.GeographicLatitude),
             ("FogColor", Type.Color3, Rgb(l.FogColor)), ("FogStart", Type.Float, (float)l.FogStart), ("FogEnd", Type.Float, (float)l.FogEnd),
             // ShadowMap: hundreds of lamps cost much less than with Future.

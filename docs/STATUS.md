@@ -87,3 +87,9 @@ Work is committed in git. `out/` holds generated output.
 - $selfillum and unlitgeneric meshes: the Studio script sets a SurfaceAppearance emissive mask (the picture itself, so bright areas glow) or Neon when untextured. Not tried in Studio; needs the script, so the .rbxl alone does not have it.
 - env_sprite and env_glow become a soft additive emitter ("halo") with its own strength and colour; these are in the .rbxl.
 - Preview camera: WASD, Q/E, Shift slower, scroll flies towards the pointer, right drag looks around, left and middle drag orbit.
+
+## Water, bloom, colour, field of view
+- Water takes each material's own `$fogcolor`, brightened (factor matched by eye to one CS:S shot of surf_nova), and glows. Not specific to any map.
+- Preview has a bloom pass for glowing surfaces; the Studio script adds a BloomEffect.
+- Paleness: a ColorCorrectionEffect (contrast, saturation; "Color strength" slider) and lower environment diffuse/specular scales. Not yet seen in Studio.
+- Preview field of view is 90 as CS:S counts it. CS:S's cyan cast on walls is baked light, which is not reproduced.

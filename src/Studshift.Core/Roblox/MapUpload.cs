@@ -193,6 +193,13 @@ public static class MapUpload
                 .Append("\t\t\tsky:Clone().Parent = lighting\n\t\tend\n");
         }
 
+        // Roblox only draws the halo around Neon and emissive surfaces when Lighting has a bloom.
+        var bloom = plan.Models.Any(x => x.Meshes.Any(v => v.Glow))
+            ? "\t\tlocal lighting = game:GetService(\"Lighting\")\n\t\tif not lighting:FindFirstChildOfClass(\"BloomEffect\") then\n"
+                + "\t\t\tlocal bloom = Instance.new(\"BloomEffect\")\n\t\t\tbloom.Intensity, bloom.Size, bloom.Threshold = 0.4, 24, 1.2\n"
+                + "\t\t\tbloom.Parent = lighting\n\t\tend\n"
+            : "";
+
         return $$"""
             -- Studshift: paste into the Studio command bar after inserting {{mapName}}.rbxm.
             local InsertService = game:GetService("InsertService")
@@ -289,6 +296,9 @@ public static class MapUpload
             folder.Parent = map
             do -- sky
             {{sky}}
+            end
+            do -- glow
+            {{bloom}}
             end
 
             local missing = 0

@@ -7,7 +7,7 @@ namespace Studshift.Core.Roblox;
 public sealed record RobloxLighting(
     (int R, int G, int B) SunColor, (int R, int G, int B) Ambient, double Brightness,
     double ClockTime, double GeographicLatitude,
-    (int R, int G, int B) FogColor, double FogStart, double FogEnd);
+    (int R, int G, int B) FogColor, double FogStart, double FogEnd, double Punch = 1);
 
 /// <summary>
 /// The lighting script StrafesNET maps carry: it sets Lighting properties and moves its own children
@@ -54,14 +54,22 @@ public static class LightingExport
         {
             ("Ambient", C(l.Ambient)), ("Brightness", N(l.Brightness)),
             ("ColorShift_Bottom", C((0, 0, 0))), ("ColorShift_Top", C(l.SunColor)),
-            ("EnvironmentDiffuseScale", "1"), ("EnvironmentSpecularScale", "1"), ("GlobalShadows", "true"),
+            ("EnvironmentDiffuseScale", "0.4"), ("EnvironmentSpecularScale", "0.2"), ("GlobalShadows", "true"),
             ("OutdoorAmbient", C(l.Ambient)), ("ClockTime", N(l.ClockTime)), ("GeographicLatitude", N(l.GeographicLatitude)),
             ("ExposureCompensation", "0"), ("FogColor", C(l.FogColor)), ("FogEnd", N(l.FogEnd)), ("FogStart", N(l.FogStart)),
         })
             source.Append($"l.{property} = {value}\n");
-        source.Append("\n-- Lighting children\nfor _, child in script:GetChildren() do\n\tchild.Parent = l\nend\n");
-        return new RobloxInstance("Script", "LightingScript") { Source = source.ToString() };
+        source.Append("\n-- Lighting children\nfor _, child in script:GetChildren() do\n\tlocal old = l:FindFirstChild(child.Name)\n\tif old then old:Destroy() end\n\tchild.Parent = l\nend\n");
+        var script = new RobloxInstance("Script", "LightingScript") { Source = source.ToString() };
+        script.Children.Add(Grade(l.Punch));
+        return script;
     }
+
+    /// <summary>Roblox shows textures flatter and paler than CS:S; this puts back contrast and colour.</summary>
+    public static RobloxInstance Grade(double punch) => new("ColorCorrectionEffect", "StudshiftColor")
+    {
+        Grade = (Math.Round(0.15 * punch, 3), Math.Round(0.25 * punch, 3)),
+    };
 
     // Source gamma: linear = (color/255)^2.2 * brightness/255, converted back to a display colour.
     private static (int, int, int) Ambient(double[] v)

@@ -68,7 +68,7 @@ public class LightingTests
         var xml = new MemoryStream();
         RobloxModelWriter.Write(xml, script);
         xml.Position = 0;
-        var item = XDocument.Load(xml).Descendants("Item").Single();
+        var item = XDocument.Load(xml).Descendants("Item").First();
         string Property(string name) => item.Element("Properties")!.Elements().Single(e => e.Attribute("name")!.Value == name).Value;
 
         Assert.Equal("Script", item.Attribute("class")!.Value);
@@ -79,6 +79,7 @@ public class LightingTests
         Assert.Contains("l.OutdoorAmbient = Color3.fromRGB(70, 70, 70)", source);
         Assert.Contains("l.GeographicLatitude = ", source);
         Assert.Contains("child.Parent = l", source);
+        Assert.Equal("ColorCorrectionEffect", script.Children.Single().ClassName);
         Assert.DoesNotContain("os.exit", source);
     }
 }

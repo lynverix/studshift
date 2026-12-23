@@ -440,7 +440,7 @@ async Task<int> Convert(Arguments cli, string input)
         report = report with { Sources = sources };
         if (lighting)
         {
-            root.Children.Add(LightingExport.Script(sunAndSky = LightingExport.Read(map, new CoordinateTransform(scale))));
+            root.Children.Add(LightingExport.Script(sunAndSky = LightingExport.Read(map, new CoordinateTransform(scale)) with { Punch = edits.Punch }));
             var (lights, lamps) = LightExport.Export(map, new CoordinateTransform(scale));
             if (lights != null) root.Children.Add(lights);
             var (emitters, effects) = ParticleExport.Export(map, new CoordinateTransform(scale));

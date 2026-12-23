@@ -160,7 +160,7 @@ public static class VisualExport
                     }
                     missing.Add(path);
                 }
-                else if (vmt.IsSet("%compilewater") || vmt.Shader.Equals("water", StringComparison.OrdinalIgnoreCase)) return new Look(null, "BLEND", [0.05, 0.15, 0.25, 0.6]);
+                else if (vmt.IsSet("%compilewater") || vmt.Shader.Equals("water", StringComparison.OrdinalIgnoreCase)) return new Look(null, "BLEND", [.. WaterColor(Triple(vmt.Get("$fogcolor"))).Select(c => Math.Pow(c, 2.2)), 0.75], Glow: true);
                 else if (Triple(vmt.Get("$color")) != null) return new Look(Tint(face.Material, color), mode, [1, 1, 1, opacity]);
                 else missing.Add($"{face.Material}: no $basetexture");
             }
@@ -237,6 +237,17 @@ public static class VisualExport
             output.Write(file, png);
             return new VisualTexture(file, source, replaced, [], 0);
         }
+    }
+
+    /// <summary>
+    /// The water's own colour, brightened as CS:S shows it (matched by eye): some grey is taken out and the
+    /// strongest channel raised to 0.85. Water without a fog colour is dark blue.
+    /// </summary>
+    public static double[] WaterColor(double[]? fog)
+    {
+        if (fog is null || fog.Max() <= 0) return [0.26, 0.42, 0.53];
+        var grey = fog.Min() * 0.8;
+        return [.. fog.Select(c => (c - grey) * 0.85 / (fog.Max() - grey))];
     }
 
     // "[r g b]" from 0 to 1, or "{r g b}" from 0 to 255.

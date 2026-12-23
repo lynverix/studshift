@@ -10,7 +10,7 @@ public sealed record PartEdit(string? Name = null, double[]? Position = null, do
     double? Brightness = null, double? Range = null, string? Color = null,
     double? Rate = null, double? ParticleSize = null);
 
-public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double LightBrightness = 1, double LightRange = 1, double ParticleAmount = 1);
+public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double LightBrightness = 1, double LightRange = 1, double ParticleAmount = 1, double Punch = 1);
 
 public static class MapEdits
 {

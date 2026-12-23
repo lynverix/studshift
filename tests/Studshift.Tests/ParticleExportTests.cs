@@ -58,6 +58,16 @@ public class ParticleExportTests
     }
 
     [Fact]
+    public void WaterKeepsItsHueAndIsBright()
+    {
+        var teal = VisualExport.WaterColor([70 / 255.0, 150 / 255.0, 150 / 255.0]);
+
+        Assert.Equal(0.85, teal[1], 6);
+        Assert.Equal(teal[1], teal[2], 6);
+        Assert.True(teal[0] < 0.3);
+    }
+
+    [Fact]
     public void AmountAndColourCanBeEdited()
     {
         var root = Model();

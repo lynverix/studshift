@@ -105,6 +105,7 @@
     <div id="stage">
       <aside id="side">
         <section data-for="map">
+          <p>Color strength <output id="punchOut"></output><input type="range" id="punch" min="0" max="2" step="0.1" aria-label="Contrast and color"></p>
           <p>Particle amount <output id="amountOut"></output><input type="range" id="amount" min="0" max="3" step="0.1" aria-label="Amount of all particles"></p>
           <p><label><input type="checkbox" id="showParticles" checked>show particles</label></p>
           <button class="item whole">Show whole map</button><div id="parts"></div></section>
@@ -201,6 +202,7 @@ function fill() {
   $('brightness').value = data.edits.lightBrightness; $('range').value = data.edits.lightRange;
   sliders();
   $('amount').value = data.edits.particleAmount ?? 1; amount();
+  $('punch').value = data.edits.punch ?? 1; punch();
   fillSprays();
   glowing = new Set(data.models.filter(m => m.glow).map(m => m.name));
   fillParts(); fillModels(); fillMaterials(); fillLights();
@@ -275,7 +277,7 @@ function environment() {
   gl.uniform3fv(uniform.skyDown, linear(down).map(v => v * .35));
   gl.uniform3fv(uniform.ambient, linear(three(l?.ambient)));
   const tilt = ((l?.geographicLatitude ?? 23.5) - 23.5) * Math.PI / 180, turn = ((l?.clockTime ?? 14) - 6) * Math.PI / 12;
-  const sun = $('sun').checked && Math.sin(turn) > 0 ? linear(three(l?.sunColor)).map(v => v * (l?.brightness ?? 2) * .5) : [0, 0, 0];
+  const sun = $('sun').checked && Math.sin(turn) > 0 ? linear(three(l?.sunColor)).map(v => v * (l?.brightness ?? 2) * .25) : [0, 0, 0];
   gl.uniform3fv(uniform.sunColour, sun);
   gl.uniform3fv(uniform.sunAt, [Math.cos(tilt) * Math.cos(turn), Math.cos(tilt) * Math.sin(turn), Math.sin(tilt)]);
   const css = c => `rgb(${c.map(Math.round).join()})`;
@@ -311,7 +313,7 @@ function fillLights() {
 function lit(l) {
   const edit = data.edits.parts[l.key] || {}, colour = edit.color || hex(l.light.color);
   return { at: l.at, range: Math.min(120, (edit.range ?? l.light.range) * data.edits.lightRange),
-    colour: [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16) / 255 * (edit.brightness ?? l.light.brightness) * data.edits.lightBrightness) };
+    colour: [1, 3, 5].map(i => (parseInt(colour.slice(i, i + 2), 16) / 255) ** 2.2 * (edit.brightness ?? l.light.brightness) * data.edits.lightBrightness) };
 }
 
 function pickLight(index) {
@@ -377,6 +379,14 @@ function pickModel(model, button) {
   show(model.name);
 }
 
+// The same contrast and saturation the map gets in Roblox, as near as a browser filter comes.
+function punch() {
+  const s = data.edits.punch = +$('punch').value;
+  $('punchOut').value = 'x' + s;
+  canvas.style.filter = `contrast(${1 + .15 * s}) saturate(${1 + .25 * s}) brightness(${1 - .06 * s})`;
+}
+$('punch').oninput = punch;
+
 function amount() {
   data.edits.particleAmount = +$('amount').value;
   $('amountOut').value = 'x' + data.edits.particleAmount;
@@ -414,12 +424,14 @@ for (const [type, source] of [
     void main(){ vec4 c=texture(image,t); if(cut>0.&&c.a<cut) discard; vec3 n=normalize(normal+vec3(1e-6)); if(!gl_FrontFacing) n=-n;
       vec3 light=ambient+mix(skyDown,skyUp,n.y*.5+.5)+sunColour*max(dot(n,sunAt),0.);
       for(int i=0;i<count;i++){ vec3 d=lampAt[i].xyz-w; float far=length(d), q=far/max(lampAt[i].w,.001), f=clamp(1.-q*q,0.,1.); if(dot(-d/max(far,.001),lampAim[i].xyz)<lampAim[i].w) continue; light+=lampColour[i]*f*max(dot(n,d/max(far,.001)),0.); }
-      vec3 base=c.rgb*tint.rgb; o=vec4(glow==1?base*1.2:count<0?base*shade:pow(pow(base,vec3(2.2))*light,vec3(1./2.2)), tint.a*(cut>0.?c.a:1.)); }`]]) {
+      vec3 base=c.rgb*tint.rgb; o=vec4(glow==1?base*1.05:count<0?base*shade:pow(pow(base,vec3(2.2))*light,vec3(1./2.2)), tint.a*(cut>0.?c.a:1.)); }`]]) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader);
 }
 gl.linkProgram(program); gl.useProgram(program);
 const uniform = Object.fromEntries(['view', 'model', 'tint', 'cut', 'count', 'lampAt', 'lampColour', 'lampAim', 'ambient', 'skyUp', 'skyDown', 'sunColour', 'sunAt', 'glow'].map(n => [n, gl.getUniformLocation(program, n)]));
+// lens: 90 degrees across a 4:3 screen, as CS:S counts it. reach keeps the map the same size on screen.
+const lens = 4 / 3, reach = 1.65;
 const identity = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
 
 // ---- particles: every one is worked out from the clock, so nothing is stored between frames.
@@ -477,13 +489,72 @@ gl.bindVertexArray(sprayArray);
 gl.bindBuffer(gl.ARRAY_BUFFER, sprayBuffer);
 [[3, 0], [1, 12], [4, 16]].forEach(([size, offset], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, 32, offset); });
 
+// ---- bloom: glowing surfaces are drawn alone into a small picture, which is blurred and added on top.
+const bloom = gl.createProgram();
+for (const [type, source] of [
+  [gl.VERTEX_SHADER, `#version 300 es
+    out vec2 t; void main(){ t=vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position=vec4(t*2.-1.,0.,1.); }`],
+  [gl.FRAGMENT_SHADER, `#version 300 es
+    precision highp float; in vec2 t; uniform sampler2D image; out vec4 o;
+    void main(){ vec2 px=1./vec2(textureSize(image,0)); vec3 sum=vec3(0.);
+      for(int level=1;level<=4;level++){ vec2 s=px*exp2(float(level));
+        for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) sum+=textureLod(image,t+vec2(x,y)*s,float(level)).rgb/9.; }
+      o=vec4(sum*.1,0.); }`]]) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(bloom, shader);
+}
+gl.linkProgram(bloom);
+const halo = { frame: gl.createFramebuffer(), picture: gl.createTexture(), depth: gl.createRenderbuffer(), empty: gl.createVertexArray(), w: 0, h: 0 };
+
+function drawBloom(w, h) {
+  if (!glowing.size || only) return;
+  const half = [Math.max(1, w >> 1), Math.max(1, h >> 1)];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, halo.frame);
+  if (halo.w !== half[0] || halo.h !== half[1]) {
+    [halo.w, halo.h] = half;
+    gl.bindTexture(gl.TEXTURE_2D, halo.picture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, halo.w, halo.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const [key, value] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, halo.picture, 0);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, halo.depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, halo.w, halo.h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, halo.depth);
+  }
+  gl.viewport(0, 0, halo.w, halo.h);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  gl.uniform1i(uniform.glow, 1);
+  // Everything solid is drawn, black unless it glows, so walls hide the glow behind them.
+  for (const m of meshes) {
+    const lit = glowing.has(m.name);
+    if (!lit && m.colour[3] < 1) continue;
+    m.two ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE);
+    gl.bindVertexArray(m.vao);
+    gl.bindTexture(gl.TEXTURE_2D, m.texture);
+    gl.uniform4fv(uniform.tint, lit ? [m.colour[0], m.colour[1], m.colour[2], 1] : [0, 0, 0, 1]);
+    gl.uniform1f(uniform.cut, m.cut);
+    for (const x of m.at) { gl.uniformMatrix4fv(uniform.model, false, x); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0); }
+  }
+  gl.uniform1i(uniform.glow, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, w, h);
+  gl.bindTexture(gl.TEXTURE_2D, halo.picture);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.useProgram(bloom);
+  gl.bindVertexArray(halo.empty);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(program);
+}
+
 function drawSprays(matrix, height) {
   if (!sprays.length || only || !$('showParticles').checked) return;
   gl.useProgram(spray);
   gl.bindVertexArray(sprayArray);
   gl.bindBuffer(gl.ARRAY_BUFFER, sprayBuffer);
   gl.uniformMatrix4fv(sprayUniform.view, false, matrix);
-  gl.uniform1f(sprayUniform.pixels, 1.8 * height / 2);
+  gl.uniform1f(sprayUniform.pixels, lens * height / 2);
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.depthMask(false);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches, now = still ? 0 : performance.now() / 1000, all = sprays;
   // Rain is drawn as streaks, fire and sparks add light, the rest are soft dots.
@@ -593,12 +664,12 @@ function draw() {
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   fly();
   if (!moved && !drag && !canvas.matches(':hover') && !matchMedia('(prefers-reduced-motion: reduce)').matches) yaw += .002;
-  const [target, size] = frame, distance = size * 2.2 * zoom, near = focus ? Math.max(distance - focus * 1.5, distance * .05) : Math.max(distance / 500, .05), far = distance + radius * 8;
+  const [target, size] = frame, distance = size * reach * zoom, near = focus ? Math.max(distance - focus * 1.5, distance * .05) : Math.max(distance / 500, .05), far = distance + radius * 8;
   const back = [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
   const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
   const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
   const eye = target.map((v, i) => v + back[i] * distance), dot = a => a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2];
-  const f = 1.8, fx = f * h / w, a = (far + near) / (near - far), b = 2 * far * near / (near - far);
+  const f = lens, fx = f * h / w, a = (far + near) / (near - far), b = 2 * far * near / (near - far);
   const matrix = [
     fx*right[0], f*up[0], a*back[0], -back[0], fx*right[1], f*up[1], a*back[1], -back[1], fx*right[2], f*up[2], a*back[2], -back[2],
     -fx*dot(right), -f*dot(up), b - a*dot(back), dot(back)];
@@ -656,6 +727,7 @@ function draw() {
     gl.uniform1f(uniform.cut, 0);
     gl.drawArrays(gl.POINTS, 0, lamps.length);
   }
+  drawBloom(w, h);
   drawSprays(matrix, h);
   if (marks) {
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
@@ -704,15 +776,15 @@ canvas.onpointermove = e => {
   const stood = drag.look && eyeAt();
   yaw -= (e.clientX - drag.x) * .006; pitch = Math.max(-1.5, Math.min(1.5, pitch + (e.clientY - drag.y) * .006)); drag.x = e.clientX; drag.y = e.clientY;
   // The right button looks around from where you stand; the others circle what you look at.
-  if (stood) standAt(stood, frame[1] * 2.2 * zoom);
+  if (stood) standAt(stood, frame[1] * reach * zoom);
 };
 const backward = () => [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
 const sideways = () => [Math.cos(yaw), 0, -Math.sin(yaw)];
-const eyeAt = () => backward().map((v, i) => frame[0][i] + v * frame[1] * 2.2 * zoom);
+const eyeAt = () => backward().map((v, i) => frame[0][i] + v * frame[1] * reach * zoom);
 // Puts the eye at a point, keeping the direction it faces.
 function standAt(eye, distance) {
   frame = [backward().map((v, i) => eye[i] - v * distance), frame[1]];
-  zoom = distance / (frame[1] * 2.2);
+  zoom = distance / (frame[1] * reach);
 }
 
 // Scrolling flies towards whatever is under the pointer, and carries on past it.
@@ -720,8 +792,8 @@ canvas.addEventListener('wheel', e => {
   e.preventDefault();
   const box = canvas.getBoundingClientRect(), back = backward(), right = sideways();
   const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
-  const x = ((e.clientX - box.left) / box.width * 2 - 1) * box.width / box.height / 1.8, y = (1 - (e.clientY - box.top) / box.height * 2) / 1.8;
-  const distance = frame[1] * 2.2 * zoom, step = -Math.sign(e.deltaY) * Math.max(distance * .15, Math.min(radius * .02, frame[1]));
+  const x = ((e.clientX - box.left) / box.width * 2 - 1) * box.width / box.height / lens, y = (1 - (e.clientY - box.top) / box.height * 2) / lens;
+  const distance = frame[1] * reach * zoom, step = -Math.sign(e.deltaY) * Math.max(distance * .15, Math.min(radius * .02, frame[1]));
   standAt(eyeAt().map((v, i) => v + (right[i] * x + up[i] * y - back[i]) * step), Math.max(distance - step, Math.min(8, frame[1])));
   moved = true;
 }, { passive: false });
@@ -741,7 +813,7 @@ function fly() {
   const axis = (more, less) => held.has('Key' + more) - held.has('Key' + less);
   const ahead = axis('W', 'S'), across = axis('D', 'A'), rise = axis('E', 'Q');
   if (!ahead && !across && !rise) return;
-  const speed = Math.max(15, Math.min(radius * .15, frame[1] * 2.2 * zoom * .5)) * (held.has('ShiftLeft') || held.has('ShiftRight') ? .3 : 1) * seconds;
+  const speed = Math.max(15, Math.min(radius * .15, frame[1] * reach * zoom * .5)) * (held.has('ShiftLeft') || held.has('ShiftRight') ? .3 : 1) * seconds;
   const back = backward(), right = sideways();
   frame = [frame[0].map((v, i) => v + (right[i] * across - back[i] * ahead + (i === 1 ? rise : 0)) * speed), frame[1]];
   moved = true; focus = 0;

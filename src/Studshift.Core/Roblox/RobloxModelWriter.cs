@@ -13,6 +13,7 @@ public sealed class RobloxInstance(string className, string name)
     public Vec3? Velocity { get; init; }
     public RobloxLight? Light { get; init; }
     public RobloxParticles? Particles { get; init; }
+    public (double Contrast, double Saturation)? Grade { get; init; }
     public string? Source { get; init; }
     public bool Anchored { get; init; } = true;
     public int? Shape { get; init; }
@@ -102,6 +103,12 @@ public static class RobloxModelWriter
                 Property(xml, "float", "Angle", Number(angle));
                 Property(xml, "token", "Face", "5"); // Front
             }
+        }
+
+        if (instance.Grade is var (contrast, saturation))
+        {
+            Property(xml, "float", "Contrast", Number(contrast));
+            Property(xml, "float", "Saturation", Number(saturation));
         }
 
         if (instance.Particles is { } particles)
