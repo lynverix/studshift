@@ -65,7 +65,7 @@ says otherwise. "real" means tested against installed CS:S content.
 | 13.4 | Fog, cubemap references, sun/ambient | 9.3 | Applied by the lighting script only (D13) | unit | Partial (sun, ambient, fog, local lights; no cubemaps) |
 | 13.5 | 2D skybox | 10.1 | Six faces, no visible seams | unit, Studio | Partial (exported for four maps; not verified face by face) |
 | 13.6 | Particles, dust, rain, sprites as Roblox emitters | 6.5 | Each effect entity reproduced or reported | unit, Studio | Partial (emitters, sprite glows and preview built; not seen in Studio) |
-| 13.7 | Glow ($selfillum) and additive materials | 10.1 | Visual comparison | Studio | Planned |
+| 13.7 | Glow ($selfillum) and additive materials | 10.1 | Visual comparison | Studio | Partial (glow built, additive faked; not seen in Studio) |
 | **P14 Lighting/atlas** |||||
 | 14.1 | None/Baked/Hybrid baking | 6.5, 10.1 | Visual comparison | Studio | Planned |
 | 14.2 | Atlas packing, UV remap, padding, budgets, memory report | 10.1 | No bleeding; budget enforced | unit | Planned |

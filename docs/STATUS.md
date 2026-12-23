@@ -1,20 +1,17 @@
 # Status
 
-Updated 2026-12-22. 133 tests pass, 0 skipped (with `STUDSHIFT_SURF_BSP` set), on a machine with
-CS:S, `.tools/bspsrc` and VTFCmd.
+163 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
+what is waiting on the user: "Start here" in HANDOFF.md.
 
 ## Open problem
 Bonuses 1 and 2 fixed in out/surf_nova14, not yet play tested. On 2026-12-22 the user confirmed the textured map looks good with the 180-degree
 turn in finish.lua. Not separately confirmed: full play test on surf_nova10, water, every
 see-through texture.
 
-## Desktop app (2026-12-22)
-Later the same day: 3D preview, part editing, renaming, VMT text and light sliders added (checked on surf_aircontrol).
-Light baking is not built. Data folder is now `Documents\Studshift Maps`.
-`studshift.exe` with no arguments, or a .bsp dropped on it, opens a local page. Tried on
-surf_aircontrol up to the picture check; upload and Open Use from the page are untried.
-Data goes to `Documents\Studshift\<map>`. Known: four angled push triggers on surf_aircontrol are
-boxed into blocks reaching 40.8 studs too far (reported in the warnings; also 14 studs on surf_insects).
+## Desktop app
+`studshift.exe` with no arguments, or a .bsp dropped on it, opens a local page. Data goes to
+`Documents\Studshift Maps\<map>`. Upload and Open Use from the page are untried.
+Later sections below are in the order they were built.
 
 ## Verified by the user
 - surf_insects (KSF tier 5) completed in Roblox at 1/14.25 scale; its 72 images and 248 meshes are Open Use.
@@ -43,17 +40,16 @@ boxed into blocks reaching 40.8 studs too far (reported in the warnings; also 14
 - `finish.lua` sets mesh size as well as position.
 
 ## Known gaps
-- No collision for displacements; no overlay or decal visuals; no skybox or local lights.
-- Terrain blends use the first texture; `$selfillum`, `$additive`, animation not reproduced.
+- Terrain blends use the first texture; animation, scrolling, reflections and water are not reproduced.
 - Many curved-ramp pieces are hollow 0.01 shells; stone and one rock model have no `.phy`.
-- No asset safety audit, sections, validation command, web UI or packaging.
+- No asset safety audit, sections or validation command; not tried on a second PC.
 - LZMA-compressed game lump entries are not read.
 - 97 of 2254 built VMF brushes on de_dust2 have no BSP brush with the same bounds; unexplained.
 - Ctrl+C and BSPSource progress in `convert` untested; only one Steam library exercised.
 
 ## Environment
 .NET SDK 10.0.405 (per-user, installed early on without asking). No software installed since.
-No git commits. `out/` holds generated output.
+Work is committed in git. `out/` holds generated output.
 
 ## App update: folders, lights, materials
 - Parts, models and lights are grouped in collapsed folders; picking any part or light zooms to it and flashes it.

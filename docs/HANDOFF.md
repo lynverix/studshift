@@ -1,5 +1,29 @@
 # Handoff
 
+## Start here (latest; overrides anything older below)
+The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`). 163 tests pass, 2 skipped.
+It builds collision, textures, props, lights, sky, `.rbxm` and `.rbxl`, particles and glow, with a
+3D preview, part editing and an optional Studio plugin that runs `finish.lua`. All committed.
+
+Waiting on the user (a test, not code):
+1. Upload and Make Open Use from the page have never been run. Pictures are checked by eye first.
+   With an alt account key: Studio signed into the alt, and `Documents\Studshift Maps\cache\uploads.json`
+   renamed so assets are not reused from the other account. Whether the key was changed is unknown.
+2. Not seen in Studio: particles, glow, `.rbxl` Lighting, the plugin, the fixed angled boosters.
+
+Open work:
+- Light preview is an estimate; needs a Studio and preview screenshot of the same spot to tune.
+- The Roblox sky appears only after the Studio script runs (it needs uploaded pictures).
+- Not carried over: texture blending, animation, scrolling, reflections, water, 3D skybox, sounds, light baking.
+- Bonus zones with no trigger in the map (surf_aircontrol) must be added by hand. The user dropped this.
+- Maps to try particles and glow on: `Documents\porting\surf_nova`, `surf_techslop`, `surf_insects`.
+
+Working notes: the user has limited usage, so keep checks small. Start test copies with
+`STUDSHIFT_NO_BROWSER=1` and a `STUDSHIFT_HOME` under `.research`, and view them in Devin's Browser tab.
+The user's own Studshift may be running: never kill it by name; rename the exe to publish beside it.
+
+Everything below is history.
+
 Updated 2026-12-22. Read AGENTS.md, PROMPT.md (authoritative), PROJECT_SPEC, ROADMAP, STATUS first.
 
 ## Where we are: textured map confirmed good by the user (2026-12-22)
@@ -110,4 +134,4 @@ without `.phy` (stone1-3, free_rock_01), asset safety audit, sections, validatio
 Tools, Geometry, Roblox (`PartDecomposer`, `CollisionExporter`, `LightingExport`, `VisualExport`,
 `Glb`, `OpenCloud`, `MapUpload`). CLI: `Program.cs`.
 
-The next session: see the app update at the end of STATUS.md. Open: oversized angled boosters, glow, upload from the app untested.
+
