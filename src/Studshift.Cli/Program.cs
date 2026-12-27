@@ -20,11 +20,12 @@ const string Usage = """
       upload --visuals <dir> --output <dir> [--ask|--all|--open-use [--mesh-ids <id>,...] [--yes]] [--skip <text>[,<text>]] [--skip-file <file>] [--allow <text>[,<text>]] [--cache <file>] [--glass roblox|texture] [--no-scenery]
       visuals <map.bsp> --output <dir> [--scale <n>] [--game <dir>] [--assets <dir>] [--replace <dir>] [--overwrite]
       convert <map.bsp|map.vmf> --output <dir> [--scale 1/16|source2roblox|<n>[,<n>...]] [--game <dir>] [--assets <dir>] [--overwrite]
-              [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting] [--xml]
+              [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting] [--xml] [--terrain-water]
 
     visuals writes textured glTF meshes and every packed texture (see textures.html); nothing is uploaded. --baked-light uses the map's own lightmaps (many more triangles).
     --replace takes PNGs from <dir>, laid out like the textures folder, instead of the originals. Several folders are split by |.
     --no-scenery leaves the 3D skybox scenery out of the upload.
+    --terrain-water fills water with Roblox terrain when the map loads, through a script in the model.
     upload lists what it would send. --ask confirms (and can rename) each asset, --all sends everything; IDs are kept
     in <output>/uploads.json and reused. It writes finish.lua for the Studio command bar.
     Pictures with a readable link or a QR code are held back (--allow sends them anyway). The check can miss.
@@ -146,6 +147,7 @@ int Visuals(Arguments cli, string input)
     var name = Path.GetFileNameWithoutExtension(input);
     var unread = new List<string>();
     var props = bsp.Props();
+    var ambient = baked ? bsp.ModelLight() : null;
     List<BspFace> distant = [];
     List<PropModel> distantModels = [];
     var entities = bsp.Entities();
@@ -157,12 +159,12 @@ int Visuals(Arguments cli, string input)
         faces = [.. faces.Except(distant, ReferenceEqualityComparer.Instance).Cast<BspFace>()];
         var far = props.Where(p => bsp.IsScenery(scenery, p.Origin)).ToHashSet<BspProp>(ReferenceEqualityComparer.Instance);
         props = [.. props.Where(p => !far.Contains(p))];
-        distantModels = PropVisuals.Load([.. far], assets, unread, baked);
+        distantModels = PropVisuals.Load([.. far], assets, unread, baked, ambient);
         distant = [.. distant.Concat(ropes.Where(IsFar)).Concat(distantModels.SelectMany(m => m.Placed()))
             .SelectMany(f => bsp.OutsideMap(scenery, f with { Vertices = [.. f.Vertices.Select(scenery.Enlarge)] }))];
         ropes = [.. ropes.Where(f => !IsFar(f))];
     }
-    var models = PropVisuals.Load(props, assets, unread, baked);
+    var models = PropVisuals.Load(props, assets, unread, baked, ambient);
     var overlays = bsp.Overlays();
     var unplaced = new List<string>();
     var decals = DecalExport.Faces(entities, faces, assets, unplaced);
@@ -431,6 +433,7 @@ async Task<int> Convert(Arguments cli, string input)
     var extension = cli.Flag("xml") ? ".rbxmx" : ".rbxm";
     var edits = cli.Option("edits") is { } editFile
         ? JsonSerializer.Deserialize<Edits>(File.ReadAllText(editFile), new JsonSerializerOptions(JsonSerializerDefaults.Web))! : new Edits();
+    if (cli.Flag("terrain-water")) edits = edits with { TerrainWater = true };
     cli.End();
     if (spawnFile != null && !useNames) throw new UsageException("--spawns needs --strafesnet-names.");
     var overrides = spawnFile is null ? null : JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(spawnFile));
@@ -491,7 +494,7 @@ async Task<int> Convert(Arguments cli, string input)
     var exported = true;
     foreach (var (label, scale) in scales)
     {
-        var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden);
+        var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden, terrainWater: edits.TerrainWater);
         RobloxLighting? sunAndSky = null;
         report = report with { Sources = sources };
         if (lighting)
@@ -578,7 +581,7 @@ sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
 
 sealed class Arguments
 {
-    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "xml", "ask", "all", "open-use", "yes", "no-picture-check", "baked-light", "geometry-only", "script-only"];
+    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "xml", "ask", "all", "open-use", "yes", "no-picture-check", "baked-light", "geometry-only", "script-only", "no-scenery", "terrain-water"];
     private readonly Queue<string> _positional = new();
     private readonly Dictionary<string, string?> _options = new(StringComparer.OrdinalIgnoreCase);
 

@@ -36,7 +36,7 @@ public static class CollisionExporter
     public static (RobloxInstance Root, CollisionReport Report) Export(
         MapModel map, CoordinateTransform transform, Func<string, bool>? isWater = null, CancellationToken cancel = default,
         Func<IReadOnlyList<Polygon>, (Decomposition, List<RobloxPart>)>? strategy = null,
-        StrafesNetNaming? naming = null, bool showHidden = false)
+        StrafesNetNaming? naming = null, bool showHidden = false, bool terrainWater = false)
     {
         strategy ??= PartDecomposer.Decompose;
         var root = new RobloxInstance("Model", map.Name);
@@ -101,6 +101,9 @@ public static class CollisionExporter
                 invalid++;
                 continue;
             }
+            // Water that only shows is often an entity rather than a volume, so its material decides too.
+            var filled = terrainWater && (category == "Water" || category == "NonSolid" && isWater != null && brush.Sides.Any(s => isWater(s.Material)));
+            if (filled) (category, parts) = ("Water", TerrainWater.Fillable(parts, () => PartDecomposer.Enclose(faces)));
             var reach = whole != null ? 0 : PartDecomposer.Protrusion(faces, parts);
             protrusion = Math.Max(protrusion, reach);
             // Only the boxing above reaches this far: say so, because the trigger now fires outside its old shape.
@@ -128,7 +131,7 @@ public static class CollisionExporter
 
             var name = $"Brush_{brush.Id}";
             var functional = naming?.TriggerName(brush.Entity) ?? naming?.Zone(brush.Entity)
-                ?? (launch != null ? "SetVelocity" : boost != null ? "Booster" : null);
+                ?? (launch != null ? "SetVelocity" : boost != null ? "Booster" : filled ? TerrainWater.PartName : null);
             if (functional is null && naming != null && category is "Collision" or "Nodraw" or "Clips" or "Props" && StrafesNetNaming.IsSurf(brush))
                 functional = "Surf";
             RobloxInstance instance;
@@ -163,6 +166,12 @@ public static class CollisionExporter
                 partCount++;
                 Count(categories, "Terrain");
             }
+        }
+
+        if (terrainWater && folders.ContainsKey("Water"))
+        {
+            root.Children.Add(TerrainWater.Script());
+            warnings.Add("Water becomes Roblox terrain when the map loads. Terrain is made of 4-stud cells, so thin or slanted water loses its exact shape.");
         }
 
         if (naming != null)

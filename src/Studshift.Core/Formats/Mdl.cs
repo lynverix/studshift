@@ -22,6 +22,9 @@ public sealed record Mdl(
     IReadOnlyList<MdlVertex> Vertices, IReadOnlyList<MdlMesh> Meshes,
     IReadOnlyList<string> Textures, IReadOnlyList<string> Directories, IReadOnlyList<int[]> Skins)
 {
+    /// <summary>The point the game measures the light at, around the model's origin.</summary>
+    public Vec3 LitFrom { get; init; }
+
     private const int VertexSize = 48;
 
     /// <summary>Material names to try, in order, for a mesh drawn with the given skin.</summary>
@@ -107,7 +110,7 @@ public sealed record Mdl(
                 meshes.Add(new MdlMesh(Int(mdl, mesh), indices) { Hardware = hardware, HardwareCount = before });
             }
         }
-        return new Mdl(vertices, meshes, textures, directories, skins);
+        return new Mdl(vertices, meshes, textures, directories, skins) { LitFrom = Vector(mdl, 92) };
     }
 
     // Vertices shared between detail levels are stored once; the fixup table puts them in order.

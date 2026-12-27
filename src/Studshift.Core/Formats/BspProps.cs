@@ -5,7 +5,11 @@ using Studshift.Core.Geometry;
 namespace Studshift.Core.Formats;
 
 /// <summary>A model placed in the map. Origin is in Source units; angles are pitch, yaw, roll.</summary>
-public sealed record BspProp(string Model, Vec3 Origin, Vec3 Angles, int Skin, int Lighting = -1);
+public sealed record BspProp(string Model, Vec3 Origin, Vec3 Angles, int Skin, int Lighting = -1)
+{
+    /// <summary>Where the mapper wants the model lit from, when not from its own centre.</summary>
+    public Vec3? LitFrom { get; init; }
+}
 
 public sealed partial class Bsp
 {
@@ -57,9 +61,13 @@ public sealed partial class Bsp
             var record = data.Slice(at + i * size, size);
             var model = UShort(record, 24);
             if (model >= names.Length) throw new InvalidDataException("A static prop names a model that is not listed.");
+            // Newer maps, with 72 bytes for each prop, keep the flags near the end.
             props.Add(new BspProp(names[model],
                 new Vec3(Float(record, 0), Float(record, 4), Float(record, 8)),
-                new Vec3(Float(record, 12), Float(record, 16), Float(record, 20)), Int(record, 32), i));
+                new Vec3(Float(record, 12), Float(record, 16), Float(record, 20)), Int(record, 32), i)
+            {
+                LitFrom = size >= 56 && ((size == 72 ? Int(record, 64) : record[31]) & 2) != 0 ? new Vec3(Float(record, 44), Float(record, 48), Float(record, 52)) : null,
+            });
         }
     }
 }

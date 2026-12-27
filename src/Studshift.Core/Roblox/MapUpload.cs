@@ -398,6 +398,10 @@ public static class MapUpload
             local meshes = {
             {{meshes}}}
 
+            -- A map built with terrain water fills its own water when it loads, so these are left out of it.
+            local water = { {{string.Join(", ", plan.Models.SelectMany(x => x.Meshes).Where(m => m.Water).Select(m => $"[{Quote(m.Name)}] = true"))}} }
+            local terrain = map:FindFirstChild("{{TerrainWater.ScriptName}}") ~= nil
+
             -- Meshes uploaded through Open Cloud are stored turned half way round; this turns them back.
             local turn = CFrame.Angles(0, math.pi, 0)
 
@@ -414,6 +418,7 @@ public static class MapUpload
             		local m = part:IsA("MeshPart") and meshes[part.Name]
             		if not m then continue end
             		meshes[part.Name] = nil
+            		if terrain and water[part.Name] then continue end
             		local x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, glow, {{(plan.Rooms.Count > 0 ? "room, " : "")}}props = table.unpack(m)
             		local color = Color3.new(r, g, b)
             		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
@@ -504,7 +509,7 @@ public static class MapUpload
             if missing == 0 and {{(models.Count == plan.Models.Count ? "true" : "false")}} then
             	local props = {{(plan.Models.Any(x => x.Meshes.Any(v => v.Places != null)) ? "nil" : "map:FindFirstChild(\"Props\")")}}
             	for _, part in map:GetDescendants() do
-            		if part:IsA("BasePart") and not part:IsDescendantOf(folder) and not (props and part:IsDescendantOf(props)) and part.Parent.Name ~= "{{BeamExport.FolderName}}" then
+            		if part:IsA("BasePart") and not part:IsDescendantOf(folder) and not (props and part:IsDescendantOf(props)) and part.Parent.Name ~= "{{BeamExport.FolderName}}" and part.Name ~= "{{TerrainWater.PartName}}" then
             			part.Transparency = 1
             		end
             	end

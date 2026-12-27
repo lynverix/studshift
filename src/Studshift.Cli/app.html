@@ -37,6 +37,8 @@
   #tags { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
   #tags button { position:absolute; left:0; top:0; height:auto; min-height:0; padding:2px 7px; font-size:12px; white-space:nowrap; pointer-events:auto; background:var(--bar); }
   .viewport { position:relative; min-width:0; min-height:0; background:var(--view); }
+  #pointer { position:absolute; left:-5px; top:-2px; width:24px; height:24px; pointer-events:none; }
+  #pointer[hidden] { display:none; }
   canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; display:block; }
   #viewing { position:absolute; left:10px; bottom:8px; margin:0; padding:2px 8px; border-radius:6px; background:var(--bar); color:var(--muted); pointer-events:none; }
   #card label { display:flex; gap:8px; align-items:center; margin-bottom:6px; }
@@ -122,6 +124,8 @@
           <p><label><input type="checkbox" id="showParticles" checked>show particles</label></p>
           <p><label title="A line from every teleport to the spawn it sends players to."><input type="checkbox" id="showLinks">show where teleports lead</label></p>
           <p id="sceneryRow"><label title="The big scenery around the map (Source's 3D skybox). Unticked, it is not uploaded or placed. Save, then upload or rebuild."><input type="checkbox" id="scenery">background scenery (3D skybox)</label></p>
+          <p id="waterRow"><label title="Fills the water with Roblox terrain water when the map loads, instead of a flat see-through surface. Press Save and rebuild to apply it."><input type="checkbox" id="terrainWater">water as Roblox terrain</label></p>
+          <p class="muted" id="waterNote" hidden>shows in game, not here. press save and rebuild, then open in studio again</p>
           <button class="item whole">Show whole map</button><div id="parts"></div></section>
         <section data-for="models"><button class="item whole">Show whole map</button><div id="models"></div></section>
         <section data-for="lights">
@@ -135,6 +139,7 @@
       </aside>
       <div class="viewport">
         <canvas id="view" aria-label="3D preview. Drag with the left or middle button to turn, scroll to zoom."></canvas>
+        <svg id="pointer" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M5 2v17l4.5-4 3 6.5 3-1.4-3-6.3H19z" fill="#fff" stroke="#000" stroke-width="1.3"/></svg>
         <div id="tags"></div>
         <p id="viewing"></p>
       </div>
@@ -233,6 +238,9 @@ function fill() {
   $('baked').checked = data.baked;
   $('scale').value = data.scale;
   $('scenery').checked = data.edits.scenery !== false;
+  $('terrainWater').checked = !!data.edits.terrainWater;
+  $('waterRow').hidden = !data.models.some(m => m.water);
+  $('waterNote').hidden = $('waterRow').hidden || !data.edits.terrainWater;
   $('shadows').value = builtShadows = data.shadows || 1;
   $('detail').value = data.detail || 2; weigh();
   skip.clear();
@@ -255,6 +263,8 @@ function fill() {
 // Unticked scenery is hidden here and left out of the upload.
 const hidden = m => m.name.startsWith('sky3d_') && !$('scenery').checked;
 $('scenery').onchange = () => { data.edits.scenery = $('scenery').checked; weigh(); };
+
+$('terrainWater').onchange = () => { data.edits.terrainWater = $('terrainWater').checked; $('waterNote').hidden = !data.edits.terrainWater; };
 
 const steps = ['blocky', 'normal', 'smooth', 'smoother', 'smoothest'];
 // Counts every copy of a prop, as the graphics card has to. The limits are rough guesses.
@@ -417,7 +427,7 @@ function drawLinks(matrix, w, h) {
 }
 
 const kinds = [['Start and finish', /^(Map|Bonus\d+)(Start|Finish)/], ['Spawns', /^Spawn/], ['Boosters', /^Booster/],
-  ['Accelerators and launchers', /^(Accelerator|SetVelocity)/], ['Teleports', /^Teleport/], ['Triggers', /Trigger/], ['Platforms', /^Platform/], ['Beams', /^Beam$/], ['Ramps, walls and other parts', /./], ['Particles', /(?!)/]];
+  ['Accelerators and launchers', /^(Accelerator|SetVelocity)/], ['Teleports', /^Teleport/], ['Triggers', /Trigger/], ['Platforms', /^Platform/], ['Beams', /^Beam$/], ['Water', /^TerrainWater$/], ['Ramps, walls and other parts', /./], ['Particles', /(?!)/]];
 
 function fillParts() {
   const groups = kinds.map(([title]) => [title, []]);
@@ -979,17 +989,44 @@ function lampAtPoint(x, y) {
   });
   return found;
 }
+// The right and middle buttons drag without end. A page may not move the real pointer, so it is held still and hidden, and
+// a drawn one goes round: out at one edge of the preview and in at the opposite one. Letting go brings the real one back.
+let ghost = [0, 0];
+const locked = () => document.pointerLockElement === canvas;
+function hold(e) {
+  const box = canvas.getBoundingClientRect();
+  ghost = [e.clientX - box.left, e.clientY - box.top];
+  // Refused, for example right after Esc, the drag still works up to the edge of the screen.
+  Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
+}
+function drop() {
+  drag = null;
+  if (locked()) document.exitPointerLock();
+}
+function moveGhost(x, y) {
+  const wrap = (v, size) => (v % size + size) % size;
+  ghost = [wrap(ghost[0] + x, canvas.clientWidth), wrap(ghost[1] + y, canvas.clientHeight)];
+  $('pointer').style.transform = `translate(${ghost[0]}px, ${ghost[1]}px)`;
+}
+document.addEventListener('pointerlockchange', () => {
+  $('pointer').toggleAttribute('hidden', !locked());
+  if (!locked()) drag = null;
+  else if (!drag) document.exitPointerLock();
+  else moveGhost(0, 0);
+});
 // Left or middle drag turns the map. Only a press and release in place picks a light.
-canvas.onpointerdown = e => { e.preventDefault(); document.activeElement?.blur(); drag = { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY, click: e.button === 0, look: e.button === 2 }; canvas.setPointerCapture(e.pointerId); };
-canvas.onpointerup = e => { if (drag?.click) pickLight(lampAtPoint(e.clientX, e.clientY)); drag = null; };
-canvas.onpointercancel = () => drag = null;
+canvas.onpointerdown = e => { e.preventDefault(); document.activeElement?.blur(); drag = { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY, click: e.button === 0, look: e.button === 2 }; canvas.setPointerCapture(e.pointerId); if (e.button) hold(e); };
+canvas.onpointerup = e => { if (drag?.click) pickLight(lampAtPoint(e.clientX, e.clientY)); drop(); };
+canvas.onpointercancel = () => { if (!locked()) drop(); };
 canvas.onmousedown = canvas.onauxclick = canvas.oncontextmenu = e => e.preventDefault();
 canvas.onpointermove = e => {
   if (!drag) return void (canvas.style.cursor = lampAtPoint(e.clientX, e.clientY) < 0 ? 'grab' : 'pointer');
   if (drag.click && Math.hypot(e.clientX - drag.fromX, e.clientY - drag.fromY) < 5) return;
   drag.click = false;
   const stood = drag.look && eyeAt();
-  yaw -= (e.clientX - drag.x) * .006; pitch = Math.max(-1.5, Math.min(1.5, pitch + (e.clientY - drag.y) * .006)); drag.x = e.clientX; drag.y = e.clientY;
+  const [x, y] = locked() ? [e.movementX, e.movementY] : [e.clientX - drag.x, e.clientY - drag.y];
+  if (locked()) moveGhost(x, y);
+  yaw -= x * .006; pitch = Math.max(-1.5, Math.min(1.5, pitch + y * .006)); drag.x = e.clientX; drag.y = e.clientY;
   // The right button looks around from where you stand; the others circle what you look at.
   if (stood) standAt(stood, frame[1] * reach * zoom);
 };

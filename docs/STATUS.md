@@ -1,6 +1,6 @@
 # Status
 
-221 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
+230 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
 what is waiting on the user: "Start here" in HANDOFF.md.
 
 `upload` now checks pictures for QR codes and readable links and holds flagged ones back (can miss). The app unticks them instead. Names are also matched, whole words only, against better_profanity's list (`src/Studshift.Cli/badwords`, MIT).
@@ -15,6 +15,9 @@ Studio.
 
 Sky rooms: sealed areas with sky walls (surf_aircontrol's booster bonus) hide the rest of the map through a small
 client script. Confirmed by the user. 3D skyboxes (sky_camera) are enlarged around the map and cut away inside it; ropes, chains and spotlight beams are crossed strips. Seen in the app preview only.
+
+Props without baked light are lit from the map's ambient samples and lamps (`BspLight`). Water can become Roblox terrain through a script in the
+model. Both 2026-12-27, seen in the app preview only; the terrain itself has not been seen anywhere yet.
 
 ## Open problem
 Bonuses 1 and 2 fixed in out/surf_nova14, not yet play tested. On 2026-12-22 the user confirmed the textured map looks good with the 180-degree

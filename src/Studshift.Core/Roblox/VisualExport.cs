@@ -14,7 +14,7 @@ public sealed record VisualMesh(
     string? Texture = null, string AlphaMode = "OPAQUE", double[]? Color = null, double Alpha = 1, bool Glass = false,
     bool DoubleSided = false, List<double[]>? Places = null, string? Model = null, bool Glow = false,
     /// <summary>The sky room it belongs to, counted from 1; 0 is the rest of the map and -1 the 3D skybox, seen from everywhere. Props have one per place.</summary>
-    int Room = 0, List<int>? PlaceRooms = null);
+    int Room = 0, List<int>? PlaceRooms = null, bool Water = false);
 
 public sealed record VisualTexture(string File, string Source, bool Replaced, List<string> Materials, int Surfaces);
 
@@ -37,7 +37,7 @@ public static class VisualExport
     private const double SceneryCell = 2000;
     public const string SceneryPrefix = "sky3d_";
 
-    private sealed record Look(string? Texture, string AlphaMode, double[] Color, bool Glass = false, bool DoubleSided = false, bool Glow = false);
+    private sealed record Look(string? Texture, string AlphaMode, double[] Color, bool Glass = false, bool DoubleSided = false, bool Glow = false, bool Water = false);
 
     private sealed record Corner(Vec3 At, Vec3 Normal, double U, double V, double S, double T, Vec3 Colour);
 
@@ -124,10 +124,10 @@ public static class VisualExport
         foreach (var face in faces) Add(face, null);
         foreach (var face in scenery ?? []) Add(face, null, distant: true);
         // Each model is built once around its own origin; its placements only move copies of it.
-        foreach (var prop in props ?? [])
-            foreach (var face in prop.Faces) Add(face, prop);
+        foreach (var (prop, number) in (props ?? []).Select((p, n) => (p, n)))
+            foreach (var face in prop.Faces) Add(face, prop, number: number);
 
-        void Add(BspFace face, PropModel? prop, bool distant = false)
+        void Add(BspFace face, PropModel? prop, bool distant = false, int number = 0)
         {
             cancel.ThrowIfCancellationRequested();
             var painted = face.Paint is null ? face.Material : $"{face.Material}|{face.Paint}";
@@ -156,7 +156,7 @@ public static class VisualExport
                 ? RoomAt(rooms, face.Vertices.Aggregate((a, b) => a + b) / face.Vertices.Count + face.Normal) : 0;
             var key = prop is null
                 ? (painted.ToLowerInvariant(), Cell(center.X), Cell(center.Y), Cell(center.Z), room)
-                : ($"{prop.Name}|{props!.TakeWhile(p => p != prop).Count()}|{face.Material}", 0L, 0L, 0L, 0);
+                : ($"{prop.Name}|{number}|{face.Material}", 0L, 0L, 0L, 0);
             // Whole repeats are dropped so tiled coordinates stay small.
             var (du, dv) = (Math.Floor(face.Uvs.Min(t => t.U)), Math.Floor(face.Uvs.Min(t => t.V)));
 
@@ -257,7 +257,7 @@ public static class VisualExport
                     }
                     missing.Add(path);
                 }
-                else if (vmt.IsSet("%compilewater") || vmt.Shader.Equals("water", StringComparison.OrdinalIgnoreCase)) return new Look(null, "BLEND", [.. WaterColor(Triple(vmt.Get("$fogcolor"))).Select(c => Math.Pow(c, 2.2)), 0.35]);
+                else if (vmt.IsSet("%compilewater") || vmt.Shader.Equals("water", StringComparison.OrdinalIgnoreCase)) return new Look(null, "BLEND", [.. WaterColor(Triple(vmt.Get("$fogcolor"))).Select(c => Math.Pow(c, 2.2)), 0.35], Water: true);
                 else if (Triple(vmt.Get("$color")) != null) return new Look(Tint(face.Material, color), mode, [1, 1, 1, opacity]);
                 else missing.Add($"{face.Material}: no $basetexture");
             }
@@ -535,7 +535,7 @@ public static class VisualExport
                 look.Texture, look.AlphaMode,
                 // Untextured colours are linear for glTF; Roblox wants display values.
                 [.. look.Color.Take(3).Select((c, i) => (look.Texture is null ? Math.Pow(c, 1 / 2.2) : c) * tint[i])], look.Color[3], look.Glass, look.DoubleSided, places, chunk.Model, look.Glow,
-                chunk.Room, rooms.Count > 0 ? chunk.Places?.Select(p => RoomAt(rooms, p.Origin)).ToList() : null));
+                chunk.Room, rooms.Count > 0 ? chunk.Places?.Select(p => RoomAt(rooms, p.Origin)).ToList() : null, look.Water));
         }
 
         if (result.Count == 0) return result;

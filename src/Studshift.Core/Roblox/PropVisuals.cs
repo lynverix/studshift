@@ -18,7 +18,7 @@ public sealed record PropModel(string Name, IReadOnlyList<BspFace> Faces, IReadO
 
 public static class PropVisuals
 {
-    public static List<PropModel> Load(IReadOnlyList<BspProp> props, AssetFileSystem assets, ICollection<string> missing, bool baked = false)
+    public static List<PropModel> Load(IReadOnlyList<BspProp> props, AssetFileSystem assets, ICollection<string> missing, bool baked = false, BspLight? ambient = null)
     {
         var result = new List<PropModel>();
         foreach (var group in props.GroupBy(p => (Model: p.Model.Replace('\\', '/').ToLowerInvariant(), p.Skin))
@@ -29,12 +29,16 @@ public static class PropVisuals
             {
                 var model = Mdl.Parse(Read(path), Read(Path.ChangeExtension(path, ".vvd")), Read(Path.ChangeExtension(path, ".dx90.vtx")));
                 var places = group.ToList();
-                var lit = baked ? places.Select(p => Lighting(model, p.Lighting)).ToList() : [];
-                // A few copies each keep their own light; many copies share a mesh, so they share the average.
-                if (lit.Any(l => l != null) && places.Count <= 3)
-                    for (var n = 0; n < places.Count; n++) result.Add(new PropModel(path, Faces(model, skin, lit[n]), [places[n]]));
-                else
-                    result.Add(new PropModel(path, Faces(model, skin, Average([.. lit.OfType<Vec3[][]>()])), places));
+                var lit = baked ? places.Select(p => Lighting(model, p.Lighting) ?? Ambient(model, p)).ToList() : [];
+                if (lit.All(l => l is null))
+                {
+                    result.Add(new PropModel(path, Faces(model, skin, null), places));
+                    continue;
+                }
+                // Copies share a mesh, and so its light, when they stand in much the same light.
+                var triangles = Math.Max(1, model.Meshes.Sum(m => m.Indices.Count / 3));
+                foreach (var alike in places.Count <= 3 ? Alike(lit, 0, 3) : Alike(lit, SameLight, Math.Clamp(MostExtraTriangles / triangles, 2, MostGroups)))
+                    result.Add(new PropModel(path, Faces(model, skin, Average([.. alike.Select(n => lit[n]).OfType<Vec3[][]>()])), [.. alike.Select(n => places[n])]));
             }
             catch (Exception e) when (e is InvalidDataException or FileNotFoundException)
             {
@@ -72,10 +76,56 @@ public static class PropVisuals
             return file is null ? null : ReadLighting(file.Data, [.. model.Meshes.Select(m => m.HardwareCount)]);
         }
 
+        // What CS:S does for a model without a light file, worked out for each vertex.
+        Vec3[][]? Ambient(Mdl model, BspProp place)
+        {
+            if (ambient?.At(place.LitFrom ?? PropCollision.Rotate(model.LitFrom, place.Angles) + place.Origin) is not { } light) return null;
+            var turned = model.Vertices.Select(v => BakedLight.Shown(light(v.Normal.Length > 1e-6 ? PropCollision.Rotate(v.Normal, place.Angles).Normalized() : new Vec3(0, 0, 1)))).ToArray();
+            return [.. model.Meshes.Select(mesh =>
+            {
+                var colours = new Vec3[mesh.HardwareCount];
+                for (var i = 0; i < mesh.Indices.Count; i++) colours[mesh.Hardware[i]] = turned[mesh.Indices[i]];
+                return colours;
+            })];
+        }
+
         static Vec3[][]? Average(List<Vec3[][]> all) => all.Count == 0 ? null
             : [.. all[0].Select((mesh, m) => mesh.Select((_, v) => all.Aggregate(default(Vec3), (sum, one) => sum + one[m][v]) / all.Count).ToArray())];
 
         byte[] Read(string file) => assets.TryRead(file)?.Data ?? throw new FileNotFoundException($"{file} not found.");
+    }
+
+    private const double SameLight = 0.15;
+    private const int MostGroups = 8, MostExtraTriangles = 40_000;
+
+    /// <summary>
+    /// Sorts copies by their light: each joins the first group it differs from by no more than <paramref name="tolerance"/>
+    /// on average, or starts one. Copies without light join the first group. Past <paramref name="most"/> groups they join the nearest.
+    /// </summary>
+    public static List<List<int>> Alike(IReadOnlyList<Vec3[][]?> lit, double tolerance, int most)
+    {
+        var groups = new List<(Vec3[][] Light, List<int> Copies)>();
+        var dark = new List<int>();
+        for (var n = 0; n < lit.Count; n++)
+        {
+            if (lit[n] is not { } light) { dark.Add(n); continue; }
+            var (nearest, least) = (-1, double.MaxValue);
+            for (var g = 0; g < groups.Count && least > tolerance; g++)
+                if (Difference(groups[g].Light, light) is var d && d < least) (nearest, least) = (g, d);
+            if (nearest >= 0 && (least <= tolerance || groups.Count >= most)) groups[nearest].Copies.Add(n);
+            else groups.Add((light, [n]));
+        }
+        if (groups.Count == 0) return [dark];
+        groups[0].Copies.AddRange(dark);
+        return [.. groups.Select(g => g.Copies)];
+
+        static double Difference(Vec3[][] a, Vec3[][] b)
+        {
+            var (sum, count) = (0.0, 0);
+            for (var m = 0; m < a.Length; m++)
+                for (var v = 0; v < a[m].Length; v++, count++) sum += (a[m][v] - b[m][v]).Length;
+            return count == 0 ? 0 : sum / count;
+        }
     }
 
     /// <summary>Reads a .vhv file: BGRA per vertex at half brightness, three of them on bump mapped props.</summary>

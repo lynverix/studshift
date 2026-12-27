@@ -1,8 +1,32 @@
 # Handoff
 
 ## Start here (latest; overrides anything older below)
-Updated 2026-12-26. The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`).
-221 tests pass, 2 skipped. The 2026-12-23 work is committed (a7fbb50, not pushed); the 2026-12-26 work below is committed too (not pushed).
+Updated 2026-12-27. The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`).
+230 tests pass, 2 skipped. All work up to and including 2026-12-27 is committed (not pushed).
+
+### Latest, 2026-12-27 (seen in the app preview only, not in Studio or StrafesNET)
+Maps rebuild once (materials-v23) and their prop models upload again.
+- **Props were not shaded: fixed.** CS:S's baked light for props is a `.vhv` file per prop; surf_me, surf_insects and surf_aircontrol have none,
+  so props stayed white. They now get what CS:S works out itself (`BspLight`): the leaf's ambient samples plus the lamps and sun that reach them.
+  Ambient samples are already 0 to 1 (lightmaps are divided by 255), and their 16-bit start index wraps on surf_me. Both were checked against the
+  walls around them. Displacements and brush entities do not block the light. Copies of a model share a mesh only when their light is alike
+  (`PropVisuals.Alike`, at most 8 groups), so there are more meshes: surf_nova 450, surf_garden 878. Garden's preview takes about 64 s (was 56).
+  The light needs "CS:S lighting" on, and then shows in every tab.
+- **Water as Roblox terrain** (Map tab, off by default; `convert --terrain-water`, `Edits.TerrainWater`): water brushes become `TerrainWater` parts and the
+  user's `terrainwater.lua` goes into the model as the normal Script `TerrainWaterScript` (embedded copy: `src/Studshift.Core/Roblox/terrainwater.lua`,
+  unchanged). finish.lua then leaves the flat water meshes out. Blocks are cut to 512 studs; corner wedges are boxed, because the script errors on them.
+  Not tried in Roblox: does it run in StrafesNET, does thin water show (terrain cells are 4 studs), and how WaterTransparency 1 in the script looks.
+  Preview keeps the flat surface. Only surf_me, surf_garden, surf_nova and surf_techslop have water.
+- **Endless drag:** right and middle drag lock the pointer and draw one that goes round the edges, since a page cannot move the real one.
+  On release the real pointer is back where the drag began.
+- **Fixed:** with the scenery unticked, Upload could stop with "Option --no-scenery needs a value".
+- **Spawn names, asked by the user, not changed:** `Teleport0` is not enough. In StrafesNET's open source (`strafe-project`, physics.rs `checkpoint_check`),
+  Teleport# and Trigger# behave the same, and to a lower number both send the player to the spawn they are on now. `ForceTeleport0` would equal `ForceTrigger0`.
+  The credits exit is `ForceTrigger3` because the map says so: the way into the credits (Trigger6) is in stage 3, and the exit's target is `tele3`.
+- **LightingChanger.rbxm** (from the user, in the root, not built in yet): a Script by RedAce. Parts in an `Areas` folder; when the camera is in one,
+  a table of Lighting values with the part's name is applied and the effects in the folder of that name move into Lighting; `Default` otherwise.
+  It checks every Heartbeat. Our `SkyRooms` script already does nearly the same for sealed rooms. Next: offer it for areas the user draws.
+- **Next:** the user's play tests (surf_me first), then sky walls over open stages.
 
 ### Screenshot list, 2026-12-26 (seen in the app preview only, not in Studio or StrafesNET)
 The three `Screenshot 2026-12-26 *.png` files in the root are the user's (aircontrol in Roblox, aircontrol in CS:S, surf_me in CS:S).

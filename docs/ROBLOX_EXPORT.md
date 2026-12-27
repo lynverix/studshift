@@ -52,5 +52,6 @@ read back (needs the `legacy-asset:manage` scope); `finish.lua` uses InsertServi
   (`Booster::Velocity` in strafe-project, applied on touch); not in the quoted page.
 - `Trigger#`/`Teleport#` never send a player back to a lower spawn; `ForceTrigger#`/
   `ForceTeleport#` do. Studshift uses `ForceTrigger#` for the lobby and near higher spawns; not play tested.
+  Without Force, a lower number sends the player to the spawn they are on now (strafe-project, `checkpoint_check`).
 - Others: `SpawnAt#`, `Platform`, `Jump#`, `Ladder`, `Bounce`, `Water`, `MapAnticheat`,
   `Button#`/`Interactive#` (scripts).

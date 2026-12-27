@@ -17,6 +17,13 @@ public static class BakedLight
     /// </summary>
     public static double Lift(double display) => Math.Pow(Math.Clamp(display, 0, 1), 0.75);
 
+    /// <summary>Linear light as the display colour used for it.</summary>
+    public static Vec3 Shown(Vec3 light)
+    {
+        static double One(double c) => Lift(Math.Pow(Math.Clamp(c, 0, 1), 1 / 2.2));
+        return new Vec3(One(light.X), One(light.Y), One(light.Z));
+    }
+
     /// <summary>The colour at a luxel position, in display space.</summary>
     public static Vec3 At(Lightmap map, double s, double t)
     {
@@ -72,8 +79,7 @@ public static class BakedLight
 
     private static Vec3 Sample(Lightmap map, int s, int t)
     {
-        static double Shown(double c) => Lift(Math.Pow(Math.Clamp(c, 0, 1), 1 / 2.2));
-        map.Display ??= [.. map.Samples.Select(light => new Vec3(Shown(light.X), Shown(light.Y), Shown(light.Z)))];
+        map.Display ??= [.. map.Samples.Select(Shown)];
         return map.Display[t * map.Width + s];
     }
 }
