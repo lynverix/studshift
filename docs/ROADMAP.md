@@ -61,7 +61,7 @@ says otherwise. "real" means tested against installed CS:S content.
 | **P13 Visual effects** |||||
 | 13.1 | Overlays and decals | 10.1 | Placement correct | real | Partial (flat overlay quads and decals; not verified in Studio) |
 | 13.2 | Water meshes | 10.1 | Textured, normal mapped | Studio | Planned |
-| 13.3 | 3D skybox | 10.1, 11.2 | Real geometry aligned | Studio | Partial (surf_garden and surf_me in the app preview; not seen in Studio) |
+| 13.3 | 3D skybox | 10.1, 11.2 | Real geometry aligned | Studio | Partial (surf_garden and surf_me in the app preview, cut away inside the map; not seen in Studio) |
 | 13.4 | Fog, cubemap references, sun/ambient | 9.3 | Applied by the lighting script only (D13) | unit | Partial (sun, ambient, fog, local lights; no cubemaps) |
 | 13.5 | 2D skybox | 10.1 | Six faces, no visible seams | unit, Studio | Partial (exported for four maps; not verified face by face) |
 | 13.6 | Particles, dust, rain, sprites as Roblox emitters | 6.5 | Each effect entity reproduced or reported | unit, Studio | Partial (emitters, sprite glows and preview built; not seen in Studio) |

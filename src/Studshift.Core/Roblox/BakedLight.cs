@@ -60,6 +60,14 @@ public static class BakedLight
         }
     }
 
+    /// <summary>
+    /// Turns a four-cornered piece so that it is split between the two opposite corners that are most alike. The split then
+    /// runs along the edge of a slanted shadow, which would otherwise look like stairs.
+    /// </summary>
+    public static List<T> AlongShadow<T>(List<T> piece, Func<T, Vec3> light) => piece.Count == 4
+        && (light(piece[1]) - light(piece[3])).Length < (light(piece[0]) - light(piece[2])).Length - 1e-6
+        ? [piece[1], piece[2], piece[3], piece[0]] : piece;
+
     private static Vec3 Mix(Vec3 a, Vec3 b, double t) => a + (b - a) * t;
 
     private static Vec3 Sample(Lightmap map, int s, int t)

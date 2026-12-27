@@ -7,7 +7,11 @@ public sealed record BspFace(
     IReadOnlyList<Vec3> Vertices, IReadOnlyList<(double U, double V)> Uvs, Vec3 Normal, string Material,
     Vec3 Reflectivity, MapEntity? Entity, IReadOnlyList<Vec3>? Normals = null, bool Solid = true,
     /// <summary>Average linear light CS:S baked onto the face, if it has a lightmap.</summary>
-    Vec3? Light = null, Lightmap? Lightmap = null, IReadOnlyList<Vec3>? Colors = null);
+    Vec3? Light = null, Lightmap? Lightmap = null, IReadOnlyList<Vec3>? Colors = null,
+    Paint? Paint = null);
+
+/// <summary>A colour and opacity on top of the material's own.</summary>
+public sealed record Paint(double Red, double Green, double Blue, double Alpha);
 
 /// <summary>Linear light samples in rows, and where each vertex of the face falls among them.</summary>
 public sealed record Lightmap(int Width, int Height, Vec3[] Samples, IReadOnlyList<(double S, double T)> At)

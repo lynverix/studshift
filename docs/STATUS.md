@@ -1,6 +1,6 @@
 # Status
 
-208 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
+221 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
 what is waiting on the user: "Start here" in HANDOFF.md.
 
 `upload` now checks pictures for QR codes and readable links and holds flagged ones back (can miss). The app unticks them instead. Names are also matched, whole words only, against better_profanity's list (`src/Studshift.Cli/badwords`, MIT).
@@ -14,7 +14,7 @@ The Studio script sets Lighting and saves `LightingScript` in the model, with CS
 Studio.
 
 Sky rooms: sealed areas with sky walls (surf_aircontrol's booster bonus) hide the rest of the map through a small
-client script. Confirmed by the user. 3D skyboxes (sky_camera) are enlarged around the map; seen in the app preview only.
+client script. Confirmed by the user. 3D skyboxes (sky_camera) are enlarged around the map and cut away inside it; ropes, chains and spotlight beams are crossed strips. Seen in the app preview only.
 
 ## Open problem
 Bonuses 1 and 2 fixed in out/surf_nova14, not yet play tested. On 2026-12-22 the user confirmed the textured map looks good with the 180-degree
@@ -91,7 +91,7 @@ Work is committed in git. `out/` holds generated output.
 
 ## Particles
 - Dust, smoke volumes and stacks, steam, fire, sparks, precipitation and info_particle_system become ParticleEmitters using Roblox built-in textures (`ParticleExport`).
-- Approximations: .pcf files are not read (effect guessed from its name); dust mote size and rain/snow density are estimates; smokestack wind is ignored.
+- Approximations: .pcf effects keep one colour and use Roblox pictures, and an effect in no file is guessed from its name; dust mote size and rain/snow density are estimates; smokestack wind is ignored.
 - Preview: animated particles on every tab with the 3D view except a single model; amount, size and colour are editable.
 - Checked on surf_nova in the preview (31 emitters). Not seen in Studio yet.
 - `STUDSHIFT_NO_BROWSER=1` starts the app without opening a browser.

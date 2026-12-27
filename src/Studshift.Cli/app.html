@@ -639,8 +639,8 @@ function sprayVertices(now) {
     const halo = e.style === 'halo', rate = halo ? e.rate : (edit.rate ?? e.rate) * data.edits.particleAmount, shown = Math.min(s.random.length / 8, Math.ceil(rate * (e.lifeMin + e.lifeMax) / 2));
     const colour = [1, 3, 5].map(i => parseInt((edit.color || hex(e.color)).slice(i, i + 2), 16) / 255);
     // Rain and snow leave the bottom face, steam the front one, everything else the top.
-    const falls = ['rain', 'snow', 'ash'].includes(e.style), axis = e.style === 'steam' ? s.z : s.y;
-    const sign = falls || e.style === 'steam' ? -1 : 1, long = Math.hypot(...axis) || 1, base = axis.map(v => sign * v / long);
+    const falls = ['rain', 'snow', 'ash'].includes(e.style), aimed = e.style === 'steam' || e.aimed, axis = aimed ? s.z : s.y;
+    const sign = falls || aimed ? -1 : 1, long = Math.hypot(...axis) || 1, base = axis.map(v => sign * v / long);
     const wide = Math.tan(Math.min(e.spread, 89) * Math.PI / 180);
     for (let i = 0; i < shown; i++) {
       const r = s.random, k = i * 8, life = e.lifeMin + (e.lifeMax - e.lifeMin) * r[k];

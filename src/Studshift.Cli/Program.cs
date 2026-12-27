@@ -148,24 +148,27 @@ int Visuals(Arguments cli, string input)
     var props = bsp.Props();
     List<BspFace> distant = [];
     List<PropModel> distantModels = [];
+    var entities = bsp.Entities();
+    List<BspFace> ropes = [.. RibbonExport.Ropes(entities, assets), .. RibbonExport.Spotlights(entities)];
     if (bsp.Scenery() is { } scenery)
     {
-        distant = faces.Where(f => bsp.IsScenery(scenery, f.Vertices.Aggregate((a, b) => a + b) / f.Vertices.Count + f.Normal)).ToList();
+        bool IsFar(BspFace f) => bsp.IsScenery(scenery, f.Vertices.Aggregate((a, b) => a + b) / f.Vertices.Count + f.Normal);
+        distant = faces.Where(IsFar).ToList();
         faces = [.. faces.Except(distant, ReferenceEqualityComparer.Instance).Cast<BspFace>()];
         var far = props.Where(p => bsp.IsScenery(scenery, p.Origin)).ToHashSet<BspProp>(ReferenceEqualityComparer.Instance);
         props = [.. props.Where(p => !far.Contains(p))];
         distantModels = PropVisuals.Load([.. far], assets, unread, baked);
-        distant = [.. distant.Select(f => f with { Vertices = [.. f.Vertices.Select(scenery.Enlarge)] }),
-            .. distantModels.SelectMany(m => m.Placed()).Select(f => f with { Vertices = [.. f.Vertices.Select(scenery.Enlarge)] })];
+        distant = [.. distant.Concat(ropes.Where(IsFar)).Concat(distantModels.SelectMany(m => m.Placed()))
+            .SelectMany(f => bsp.OutsideMap(scenery, f with { Vertices = [.. f.Vertices.Select(scenery.Enlarge)] }))];
+        ropes = [.. ropes.Where(f => !IsFar(f))];
     }
     var models = PropVisuals.Load(props, assets, unread, baked);
-    var entities = bsp.Entities();
     var overlays = bsp.Overlays();
     var unplaced = new List<string>();
     var decals = DecalExport.Faces(entities, faces, assets, unplaced);
     var sky = entities.FirstOrDefault(e => e.ClassName == "worldspawn")?.Get("skyname");
     var rooms = bsp.SkyRooms();
-    var report = VisualExport.Export(name, [.. faces, .. overlays, .. decals], displacements, assets, pakfile, transform, output,
+    var report = VisualExport.Export(name, [.. faces, .. overlays, .. decals, .. ropes], displacements, assets, pakfile, transform, output,
         replace, cancel.Token, models, sky, baked, shadows, rooms, distant, detail, geometryOnly);
 
     Console.WriteLine($"{report.Surfaces} surfaces, {report.Triangles} triangles in {report.Meshes.Count} meshes");
@@ -176,6 +179,7 @@ int Visuals(Arguments cli, string input)
     if (displacements > 0) Console.WriteLine($"{displacements} displacement surfaces included.");
     Console.WriteLine($"{overlays.Count} overlays, {decals.Count} decals, {report.Sky?.Count ?? 0} of 6 sky pictures");
     if (distant.Count > 0) Console.WriteLine($"3D skybox: {distant.Count} surfaces, {distantModels.Sum(m => m.Places.Count)} props");
+    if (ropes.Count > 0) Console.WriteLine($"Ropes and light beams: {ropes.Count} surfaces");
     if (rooms.Count > 0) Console.WriteLine($"{rooms.Count} separate sky rooms");
     unplaced.ForEach(m => Console.WriteLine($"Not applied: {m}"));
     Console.WriteLine("Nothing was uploaded.");
@@ -481,6 +485,7 @@ async Task<int> Convert(Arguments cli, string input)
     sources["SolidProps"] = PropCollision.Add(map, assets);
     map.Warnings.RemoveAll(w => w.StartsWith("Static props") || w == "Props are not exported yet.");
 
+    var effectFiles = new ParticleFiles(assets);
     var naming = useNames ? StrafesNetNaming.Plan(map, overrides) : null;
     var json = new JsonSerializerOptions { WriteIndented = true };
     var exported = true;
@@ -494,7 +499,7 @@ async Task<int> Convert(Arguments cli, string input)
             root.Children.Add(LightingExport.Script(sunAndSky = LightingExport.Read(map, new CoordinateTransform(scale)) with { Punch = edits.Punch }));
             var (lights, lamps) = LightExport.Export(map, new CoordinateTransform(scale));
             if (lights != null) root.Children.Add(lights);
-            var (emitters, effects) = ParticleExport.Export(map, new CoordinateTransform(scale));
+            var (emitters, effects) = ParticleExport.Export(map, new CoordinateTransform(scale), effectFiles.Find);
             if (emitters != null) root.Children.Add(emitters);
             if (BeamExport.Export(map, new CoordinateTransform(scale)) is { } beams)
             {

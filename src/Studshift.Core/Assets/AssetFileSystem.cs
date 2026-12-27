@@ -13,6 +13,10 @@ public sealed class AssetFileSystem : IDisposable
 
     public bool Contains(string path) => _mounts.Any(m => m.Files.ContainsKey(Normalize(path)));
 
+    /// <summary>Every path that starts and ends like this, in mount order.</summary>
+    public IEnumerable<string> List(string start, string end) => _mounts.SelectMany(m => m.Files.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
+        .Where(p => p.StartsWith(start, StringComparison.OrdinalIgnoreCase) && p.EndsWith(end, StringComparison.OrdinalIgnoreCase));
+
     public Asset? TryRead(string path)
     {
         var key = Normalize(path);
@@ -62,7 +66,7 @@ public sealed class AssetFileSystem : IDisposable
         }
         if (globalOffensive && GameLocator.FindGlobalOffensive() is { } csgo)
         {
-            foreach (var content in new[] { "materials", "models" }) fs.MountDirectory(csgo, content);
+            foreach (var content in new[] { "materials", "models", "particles" }) fs.MountDirectory(csgo, content);
             fs.MountVpk(Path.Combine(csgo, "pak01_dir.vpk"));
         }
         if (gameRoot is null) return fs;
@@ -77,7 +81,7 @@ public sealed class AssetFileSystem : IDisposable
         {
             var dir = Path.Combine(gameRoot, game);
             if (!Directory.Exists(dir)) continue;
-            foreach (var content in new[] { "materials", "models" })
+            foreach (var content in new[] { "materials", "models", "particles" })
             {
                 fs.MountDirectory(dir, content);
                 fs.MountDirectory(Path.Combine(dir, "download"), content);

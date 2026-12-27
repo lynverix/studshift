@@ -39,7 +39,7 @@ public class SkyRoomTests
             {
                 foreach (var (cluster, low, high) in new[] { (0, -512, -256), (1, -256, 0), (2, 0, 256) })
                 {
-                    w.Write(0); w.Write((short)cluster); w.Write((short)0);
+                    w.Write(0); w.Write((short)cluster); w.Write((short)(cluster == 2 ? 1 : 0));
                     foreach (var v in new[] { low, 0, 0, high, 256, 256 }) w.Write((short)v);
                     w.Write(new byte[12]);
                 }
@@ -83,6 +83,21 @@ public class SkyRoomTests
         Assert.True(map.IsScenery(scenery, new Vec3(10, 10, 10)));
         Assert.Equal(new Vec3(320, 0, -64), scenery.Enlarge(new Vec3(110, 100, 98)));
         Assert.Null(Map(connected: false, flags: 4).Scenery());
+    }
+
+    [Fact]
+    public void SceneryIsCutAwayWhereItWouldRunThroughTheMap()
+    {
+        var map = Map(connected: false, flags: 4, "{ \"classname\" \"sky_camera\" \"origin\" \"100 100 100\" }");
+        BspFace Ground(double from, double to) => new([new(from, 0, 0), new(to, 0, 0), new(to, 50, 0), new(from, 50, 0)],
+            [(0, 0), (1, 0), (1, 1), (0, 1)], new Vec3(0, 0, 1), "ground", default, null);
+
+        var kept = Assert.Single(map.OutsideMap(map.Scenery()!, Ground(-150, 50)));
+        Assert.Equal((0.0, 50.0), (kept.Vertices.Min(v => v.X), kept.Vertices.Max(v => v.X)));
+        Assert.Equal(0.75, kept.Uvs.Min(t => t.U), 6);
+        Assert.Empty(map.OutsideMap(map.Scenery()!, Ground(-150, -50)));
+        var whole = Ground(10, 50);
+        Assert.Same(whole, Assert.Single(map.OutsideMap(map.Scenery()!, whole)));
     }
 
     [Theory]

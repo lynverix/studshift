@@ -6,7 +6,7 @@ namespace Studshift.Core.Roblox;
 /// <summary>One ParticleEmitter. Sizes and speeds are in studs; Fall is the upward acceleration (negative falls).</summary>
 public sealed record RobloxParticles(
     string Style, (byte R, byte G, byte B) Color, double Rate, double LifeMin, double LifeMax, double SpeedMin, double SpeedMax,
-    double StartSize, double EndSize, double Opacity, double Spread = 0, double Fall = 0);
+    double StartSize, double EndSize, double Opacity, double Spread = 0, double Fall = 0, bool Aimed = false);
 
 public sealed record NumberRange(double Min, double Max);
 public sealed record NumberSequence((double Time, double Value)[] Points);
@@ -15,28 +15,28 @@ public sealed record Vector2(double X, double Y);
 
 /// <summary>
 /// The map's dust, smoke, steam, fire, spark and precipitation entities as invisible parts holding Roblox
-/// ParticleEmitters, using textures that ship with Roblox. They are approximations: Source particle
-/// files (.pcf) are not read, so info_particle_system is guessed from its effect name.
+/// ParticleEmitters, using textures that ship with Roblox. They are approximations. An
+/// info_particle_system follows its particle file, or a guess from its name when no file has it.
 /// </summary>
 public static class ParticleExport
 {
     private const double MaxSide = 2048; // Roblox's largest part
     private const double MaxRate = 500, MaxLife = 20;
 
-    public static (RobloxInstance? Folder, int Entities) Export(MapModel map, CoordinateTransform transform)
+    public static (RobloxInstance? Folder, int Entities) Export(MapModel map, CoordinateTransform transform, Func<string, List<EffectEmitter>>? effects = null)
     {
         var folder = new RobloxInstance("Folder", "Particles");
         var entities = 0;
         foreach (var entity in map.Entities)
         {
             var before = folder.Children.Count;
-            Read(map, entity, transform, folder.Children);
+            Read(map, entity, transform, folder.Children, effects);
             if (folder.Children.Count > before) entities++;
         }
         return entities == 0 ? (null, 0) : (folder, entities);
     }
 
-    private static void Read(MapModel map, MapEntity entity, CoordinateTransform transform, List<RobloxInstance> into)
+    private static void Read(MapModel map, MapEntity entity, CoordinateTransform transform, List<RobloxInstance> into, Func<string, List<EffectEmitter>>? effects)
     {
         var kind = entity.ClassName.ToLowerInvariant();
         if (kind is not ("func_dustmotes" or "func_dustcloud" or "func_smokevolume" or "func_precipitation"
@@ -79,7 +79,7 @@ public static class ParticleExport
                     var cloud = kind == "func_dustcloud";
                     // Source draws motes much smaller than their SizeMin and SizeMax; a quarter looks close.
                     var mote = (N("SizeMin", 20) + N("SizeMax", 40)) / 2 * scale * (cloud ? 1 : 0.25);
-                    Add(into, size, middle, null, new RobloxParticles("dust", Rgb("Color", (200, 190, 170)),
+                    Add(into, size, middle, null, new RobloxParticles(cloud ? "dust" : "mote", Rgb("Color", (200, 190, 170)),
                         Math.Clamp(N("SpawnRate", 40), 1, MaxRate), Math.Clamp(N("LifetimeMin", 3), 0.1, MaxLife), Math.Clamp(N("LifetimeMax", 5), 0.1, MaxLife),
                         0, N("SpeedMax", 13) * scale, mote, mote, Math.Clamp(N("Alpha", 255) / 255 * (cloud ? 0.3 : 1), 0.02, 1), 180));
                 }
@@ -137,8 +137,24 @@ public static class ParticleExport
         else if (N("start_active", 1) != 0)
         {
             var effect = (entity.Get("effect_name") ?? "").ToLowerInvariant();
+            if (effects?.Invoke(effect) is { Count: > 0 } emitters)
+            {
+                var turn = entity.Get("angles")?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(t => double.TryParse(t, CultureInfo.InvariantCulture, out var v) ? v : 0).ToArray() is [var pitch, var yaw, var roll] ? new Vec3(pitch, yaw, roll) : default;
+                foreach (var (width, way, look) in emitters)
+                {
+                    var wide = Math.Max(0.5, width * scale);
+                    Add(into, new Vec3(wide, wide, wide), at, way is { } w ? CoordinateTransform.Direction(PropCollision.Rotate(w, turn)) : null, look with
+                    {
+                        Rate = Math.Clamp(look.Rate, 0.1, MaxRate), LifeMin = Math.Clamp(look.LifeMin, 0.05, MaxLife), LifeMax = Math.Clamp(look.LifeMax, 0.05, MaxLife),
+                        SpeedMin = look.SpeedMin * scale, SpeedMax = look.SpeedMax * scale, StartSize = look.StartSize * scale, EndSize = look.EndSize * scale,
+                        Opacity = Math.Clamp(look.Opacity, 0, 1), Fall = look.Fall * scale, Aimed = way != null,
+                    });
+                }
+                return;
+            }
             string[] styles = ["fire", "smoke", "steam", "spark", "rain", "snow", "dust"];
-            var style = effect.Contains("flame") ? "fire" : effect.Contains("mist") ? "steam" : styles.FirstOrDefault(effect.Contains) ?? "glow";
+            var style = effect.Contains("flame") ? "fire" : effect.Contains("mist") ? "steam" : effect.Contains("fountain") ? "fountain" : styles.FirstOrDefault(effect.Contains) ?? "glow";
             Add(into, new Vec3(1, 0.5, 1), at, null, Preset(style, 2));
         }
 
@@ -158,6 +174,7 @@ public static class ParticleExport
         "steam" => new(style, (220, 220, 220), 15, 1, 2, 3, 5, size * 0.5, size * 1.5, 0.4, 15),
         "rain" => new(style, (220, 225, 235), 60, 1, 1, 40, 40, 0.5, 0.5, 0.6),
         "snow" => new(style, (240, 240, 245), 20, 3, 3, 5, 5, 0.25, 0.25, 0.8, 10),
+        "fountain" => new(style, (205, 225, 235), 45, 1, 1.4, 11, 14, 0.6, 1.8, 0.45, 10, -20),
         "dust" => new(style, (200, 190, 170), 12, 2, 4, 0.2, 1, 0.3, 0.3, 0.8, 180),
         _ => new(style, (200, 230, 255), 12, 1, 2, 0.2, 1, 0.4, 0.2, 0.8, 180),
     };
@@ -190,7 +207,7 @@ public static class ParticleExport
         {
             // Picked by looking at them: the forcefield glow and fire spark textures are all but invisible.
             "fire" => "fire_main.dds",
-            "spark" or "glow" => "sparkles_main.dds",
+            "spark" or "glow" or "mote" => "sparkles_main.dds",
             "rain" => "SquareParticle.png",
             _ => "smoke_main.dds",
         };
@@ -209,9 +226,10 @@ public static class ParticleExport
             ["SpreadAngle"] = new Vector2(p.Spread, p.Spread),
             ["Acceleration"] = new Vec3(0, p.Fall, 0),
             ["LightEmission"] = lit ? 1.0 : 0.0,
-            ["LightInfluence"] = lit ? 0.0 : 1.0,
+            // CS:S draws dust motes at full brightness whatever the light.
+            ["LightInfluence"] = lit || p.Style == "mote" ? 0.0 : 1.0,
             // Enum.NormalId: top 1, bottom 4, front 5.
-            ["EmissionDirection"] = p.Style is "rain" or "snow" or "ash" ? 4u : p.Style == "steam" ? 5u : 1u,
+            ["EmissionDirection"] = p.Style is "rain" or "snow" or "ash" ? 4u : p.Style == "steam" || p.Aimed ? 5u : 1u,
             // Rain is a stretched square lying along its fall.
             ["Orientation"] = p.Style == "rain" ? 2u : 0u,
             ["Squash"] = new NumberSequence([(0, squash), (1, squash)]),

@@ -17,7 +17,7 @@ using Studshift.Core.Roblox;
 public sealed partial class App(Func<string[], Task<int>> run, string? home = null)
 {
     // Change the number to make every map build again. It is the last file a build writes.
-    private const string MaterialsFile = "materials-v21.json";
+    private const string MaterialsFile = "materials-v22.json";
     private const string FlaggedFile = "flagged.json";
     private readonly string _home = Path.GetFullPath(home ?? Environment.GetEnvironmentVariable("STUDSHIFT_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Studshift Maps"));

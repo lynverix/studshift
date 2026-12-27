@@ -133,7 +133,8 @@ public sealed partial class Bsp
             if (data < 0 || data >= texdata.Length / 32) return "";
             var start = Int(table, Int(texdata, data * 32 + 12) * 4);
             var end = Array.IndexOf(strings, (byte)0, start);
-            return Encoding.UTF8.GetString(strings, start, (end < 0 ? strings.Length : end) - start);
+            var name = Encoding.UTF8.GetString(strings, start, (end < 0 ? strings.Length : end) - start);
+            return name.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
         };
     }
 

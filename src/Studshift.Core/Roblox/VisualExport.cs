@@ -130,8 +130,14 @@ public static class VisualExport
         void Add(BspFace face, PropModel? prop, bool distant = false)
         {
             cancel.ThrowIfCancellationRequested();
-            if (!looks.TryGetValue(face.Material, out var look))
-                looks[face.Material] = look = Resolve(face);
+            var painted = face.Paint is null ? face.Material : $"{face.Material}|{face.Paint}";
+            if (!looks.TryGetValue(painted, out var look))
+            {
+                look = Resolve(face);
+                if (face.Paint is { } paint)
+                    look = look with { Color = [look.Color[0] * paint.Red, look.Color[1] * paint.Green, look.Color[2] * paint.Blue, look.Color[3] * paint.Alpha], AlphaMode = "BLEND" };
+                looks[painted] = look;
+            }
 
             var points = face.Vertices.Select(transform.Point).ToList();
             var normal = CoordinateTransform.Direction(face.Normal).Normalized();
@@ -149,15 +155,16 @@ public static class VisualExport
             var room = distant ? -1 : prop is null && rooms is { Count: > 0 }
                 ? RoomAt(rooms, face.Vertices.Aggregate((a, b) => a + b) / face.Vertices.Count + face.Normal) : 0;
             var key = prop is null
-                ? (face.Material.ToLowerInvariant(), Cell(center.X), Cell(center.Y), Cell(center.Z), room)
+                ? (painted.ToLowerInvariant(), Cell(center.X), Cell(center.Y), Cell(center.Z), room)
                 : ($"{prop.Name}|{props!.TakeWhile(p => p != prop).Count()}|{face.Material}", 0L, 0L, 0L, 0);
             // Whole repeats are dropped so tiled coordinates stay small.
             var (du, dv) = (Math.Floor(face.Uvs.Min(t => t.U)), Math.Floor(face.Uvs.Min(t => t.V)));
 
             var drawn = false;
-            var blocks = distant ? Blocks(corners).Select(b => (b.Piece, Key: (face.Material.ToLowerInvariant(), b.X, b.Y, b.Z, room))) : [(corners, key)];
-            foreach (var (piece, home) in blocks.SelectMany(b => lightmap is null ? [b] : Cut(b.Item1, lightmap, detail).Select(p => (p, b.Item2))))
+            var blocks = distant ? Blocks(corners).Select(b => (b.Piece, Key: (painted.ToLowerInvariant(), b.X, b.Y, b.Z, room))) : [(corners, key)];
+            foreach (var (cell, home) in blocks.SelectMany(b => lightmap is null ? [b] : Cut(b.Item1, lightmap, detail).Select(p => (p, b.Item2))))
             {
+                var piece = lightmap is null ? cell : BakedLight.AlongShadow(cell, c => BakedLight.At(lightmap, c.S, c.T));
                 var triangles = new List<(int A, int B, int C)>();
                 for (var i = 2; i < piece.Count; i++)
                     if ((piece[i - 1].At - piece[0].At).Cross(piece[i].At - piece[0].At).Length > 1e-6)
@@ -216,12 +223,14 @@ public static class VisualExport
             {
                 var asset = assets.TryRead($"materials/{face.Material}.vmt") ?? throw new FileNotFoundException();
                 var vmt = Vmt.Parse(Text(asset), p => assets.TryRead(p) is { } a ? Text(a) : null);
-                if (vmt.IsSet("$additive")) notApplied.Add($"{face.Material}: $additive (dark areas made see-through)");
+                // Beam pictures are bright on black, and the game adds them to what is behind.
+                var additive = vmt.IsSet("$additive") || vmt.Shader.Equals("sprite", StringComparison.OrdinalIgnoreCase);
+                if (additive) notApplied.Add($"{face.Material}: $additive (dark areas made see-through)");
                 var opacity = double.TryParse(vmt.Get("$alpha"), System.Globalization.CultureInfo.InvariantCulture, out var a0) ? Unit(a0) : 1;
                 var color = Triple(vmt.Get("$color")) ?? [1, 1, 1];
                 if (Triple(vmt.Get("$color2")) is { } second) color = [.. color.Select((c, i) => c * second[i])];
                 if (vmt.Get("$basetexture2") != null) notApplied.Add($"{face.Material}: $basetexture2 (terrain blend; first texture only)");
-                var mode = vmt.Translucent || vmt.IsSet("$additive") || opacity < 1 ? "BLEND" : vmt.AlphaTest ? "MASK" : "OPAQUE";
+                var mode = vmt.Translucent || additive || opacity < 1 ? "BLEND" : vmt.AlphaTest ? "MASK" : "OPAQUE";
                 // Refracting glass has no colour texture, only a distortion map and a tint.
                 if (vmt.Shader.Equals("refract", StringComparison.OrdinalIgnoreCase) && vmt.Get("$basetexture") is null)
                     {
@@ -234,7 +243,6 @@ public static class VisualExport
                     if (assets.TryRead(path) is { } texture)
                     {
                         // Alpha in an opaque material is a mask for other effects, not transparency.
-                        var additive = vmt.IsSet("$additive");
                         var file = TextureFile(path, additive ? ".add" : mode == "OPAQUE" ? "" : ".alpha");
                         if (!textures.TryGetValue(file, out var record))
                         {
@@ -245,7 +253,7 @@ public static class VisualExport
                         record.Materials.Add(face.Material);
                         return new Look(file, mode, [.. color, opacity], DoubleSided: vmt.IsSet("$nocull"),
                             // CS:S shows unlit materials at full brightness, so they glow too.
-                            Glow: vmt.SelfIllum || vmt.Shader.Equals("unlitgeneric", StringComparison.OrdinalIgnoreCase));
+                            Glow: vmt.SelfIllum || vmt.Shader.Equals("sprite", StringComparison.OrdinalIgnoreCase) || vmt.Shader.Equals("unlitgeneric", StringComparison.OrdinalIgnoreCase));
                     }
                     missing.Add(path);
                 }

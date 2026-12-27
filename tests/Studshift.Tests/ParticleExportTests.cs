@@ -38,7 +38,7 @@ public class ParticleExportTests
         Assert.Equal(new Vec3(10, 5, 20), dust.Part!.Size);
         Assert.Equal(new Vec3(5, 2.5, -10), dust.Part.Position);
         var emitter = dust.Children[0].Particles!;
-        Assert.Equal(("dust", 45.0, ((byte)10, (byte)20, (byte)30)), (emitter.Style, emitter.Rate, emitter.Color));
+        Assert.Equal(("mote", 45.0, ((byte)10, (byte)20, (byte)30)), (emitter.Style, emitter.Rate, emitter.Color));
         var smoke = folder.Children[1].Children[0].Particles!;
         Assert.Equal((6.0, 1.25), (smoke.LifeMax, smoke.SpeedMax));
     }

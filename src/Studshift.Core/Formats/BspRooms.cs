@@ -54,6 +54,62 @@ public sealed partial class Bsp
     }
 
     /// <summary>
+    /// The parts of an enlarged scenery surface that are not inside the space players move through. CS:S draws the scenery
+    /// behind the whole map, so it never covers a stage; in Roblox it is really there, and ground would cut through one.
+    /// </summary>
+    public List<BspFace> OutsideMap(SkyScenery scenery, BspFace face)
+    {
+        var (nodes, planes, leafs, size) = (Lump(LumpNodes).ToArray(), Lump(LumpPlanes).ToArray(), Lump(LumpLeafs).ToArray(), LeafSize);
+        return Keep(0, face, 0) ?? [];
+
+        // Null when nothing is left. A surface that is kept whole is returned as it came, not in the pieces the tree cuts it into.
+        List<BspFace>? Keep(int node, BspFace piece, int depth)
+        {
+            if (depth > nodes.Length / 32) throw new InvalidDataException("BSP model tree contains a cycle.");
+            if (node < 0)
+            {
+                var leaf = (-1 - node) * size;
+                return (short)UShort(leafs, leaf + 4) >= 0 && (UShort(leafs, leaf + 6) & 0x1FF) != scenery.Area ? null : [piece];
+            }
+            var p = Int(nodes, node * 32) * 20;
+            var plane = new Plane(new Vec3(Float(planes, p), Float(planes, p + 4), Float(planes, p + 8)), Float(planes, p + 12));
+            var (front, back) = (Half(piece, plane, 1), Half(piece, plane, -1));
+            var (near, far) = (Int(nodes, node * 32 + 4), Int(nodes, node * 32 + 8));
+            if (back is null) return front is null ? null : Keep(near, piece, depth + 1);
+            if (front is null) return Keep(far, piece, depth + 1);
+            var (a, b) = (Keep(near, front, depth + 1), Keep(far, back, depth + 1));
+            if (a is [var whole] && b is [var other] && ReferenceEquals(whole, front) && ReferenceEquals(other, back)) return [piece];
+            return a is null ? b : b is null ? a : [.. a, .. b];
+        }
+
+        static BspFace? Half(BspFace face, Plane plane, int sign)
+        {
+            const double Thin = 0.01;
+            var side = face.Vertices.Select(v => plane.Side(v) * sign).ToArray();
+            // A surface lying in the plane counts as in front of it.
+            if (side.Max() <= Thin && !(sign > 0 && side.Min() >= -Thin)) return null;
+            if (side.Min() >= -Thin) return face;
+            var at = new List<(int From, int To, double T)>();
+            for (var i = 0; i < side.Length; i++)
+            {
+                var j = (i + 1) % side.Length;
+                if (side[i] >= 0) at.Add((i, i, 0));
+                if (side[i] * side[j] < 0) at.Add((i, j, side[i] / (side[i] - side[j])));
+            }
+            if (at.Count < 3) return null;
+            (double, double) Pair(IReadOnlyList<(double A, double B)> v, (int From, int To, double T) x) =>
+                (v[x.From].A + (v[x.To].A - v[x.From].A) * x.T, v[x.From].B + (v[x.To].B - v[x.From].B) * x.T);
+            IReadOnlyList<Vec3> Mix(IReadOnlyList<Vec3> v) => [.. at.Select(x => v[x.From] + (v[x.To] - v[x.From]) * x.T)];
+            return face with
+            {
+                Vertices = Mix(face.Vertices), Uvs = [.. at.Select(x => Pair(face.Uvs, x))],
+                Normals = face.Normals is { } normals ? Mix(normals) : null, Colors = face.Colors is { } colours ? Mix(colours) : null,
+                Lightmap = face.Lightmap is { } map ? map with { At = [.. at.Select(x => Pair(map.At, x))] } : null,
+            };
+        }
+    }
+
+    /// <summary>
     /// Finds the sky rooms from the map's visibility data: groups of clusters that see each other and nothing else.
     /// The largest group is the map itself. Groups whose bounds reach into other parts of the map are left out, because at run
     /// time a room is only known by its bounds. Maps compiled without visibility have none.

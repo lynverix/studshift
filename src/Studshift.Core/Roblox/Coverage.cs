@@ -7,7 +7,7 @@ public static class Coverage
 {
     private static readonly (string Class, string Note)[] Notes =
     [
-        ("info_particle_system", "particles are guessed from the effect name"),
+        ("info_particle_system", "particles are approximated from the particle file, or guessed from the name without one"),
         ("env_smokestack", "smoke is approximated"),
         ("env_steam", "steam is approximated"),
         ("env_fire", "fire is approximated"),
@@ -21,7 +21,9 @@ public static class Coverage
         ("env_glow", "glow sprites are approximated"),
         ("env_beam", "beams are approximated by thin glowing parts, without scrolling or flicker"),
         ("env_laser", "beams are approximated by thin glowing parts, without scrolling or flicker"),
-        ("point_spotlight", "light beams are not ported"),
+        ("point_spotlight", "light beams are see-through strips that do not turn to face you"),
+        ("move_rope", "ropes and chains hang still, as two crossed strips"),
+        ("keyframe_rope", "ropes and chains hang still, as two crossed strips"),
         ("env_projectedtexture", "projected textures are not ported"),
         ("sky_camera", "the 3D skybox scenery is enlarged and placed around the map"),
         ("ambient_generic", "sounds are not ported"),

@@ -1,12 +1,29 @@
 # Handoff
 
 ## Start here (latest; overrides anything older below)
-Updated 2026-12-23. The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`).
-208 tests pass, 2 skipped. **Nothing from 2026-12-23 is committed**; do not discard working-tree changes.
-`PictureCheck.cs`, `BakedLight.cs`, their tests and `src/Studshift.Cli/badwords/` are new, untracked files.
+Updated 2026-12-26. The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`).
+221 tests pass, 2 skipped. The 2026-12-23 work is committed (a7fbb50, not pushed); the 2026-12-26 work below is committed too (not pushed).
+
+### Screenshot list, 2026-12-26 (seen in the app preview only, not in Studio or StrafesNET)
+The three `Screenshot 2026-12-26 *.png` files in the root are the user's (aircontrol in Roblox, aircontrol in CS:S, surf_me in CS:S).
+- **surf_me's ground cutting through stages: fixed.** CS:S draws the 3D skybox behind the whole map; ours is really there, so
+  `Bsp.OutsideMap` cuts scenery away wherever it lies in open space of the map. Checked at stage 1 and the bonus 4 area.
+  Known gap: where such a stage has a sky floor, the sky shows there instead of the ground.
+- **Ropes and chains: added** (`RibbonExport.Ropes`), as two crossed strips in the visual meshes, so they need an upload. Still, no wind.
+  Slack, width and picture scale follow Source SDK 2013 (`c_rope.cpp`: length + slack - 100).
+- **Insects' particle: added.** `.pcf` files are read (`Pcf`, `ParticleFiles`): up to 8 emitters, one colour each, Roblox's own pictures, bursts left out.
+  It is a green glow at (18, 624, 442) studs, near bonus 3. CS:S's own particle list leaves its file out, so CS:S may not show it either.
+  Dust motes are now full bright. Garden's `inferno_fountain_master` is in no file on this PC, so it is a guessed water fountain.
+- **Light beams (point_spotlight): added** the same way (`RibbonExport.Spotlights`, `sprites/glow_test02`, colour through `BspFace.Paint`).
+- **Blocky light:** aircontrol has one light sample per 128 units (8 studs), so it is blocky in CS:S too (user agrees). Light cells are now
+  split along the shadow edge (`BakedLight.AlongShadow`), which makes slanted edges less stair-like at no cost in triangles.
+- **surf_nuclear** (gamebanana mod 388912, copy in `.research/nuclear`, for testing only) converts: smooth light, 4,285 props, 451k triangles.
+  Its page licence is CC BY-NC-ND and says to ask before modifying or redistributing, so ask its author (Spy Complex) before uploading a port.
+- Maps rebuild once (materials-v22).
+- `.research/drive.py` builds maps in a test app and `.research/shots.mjs` takes preview pictures with headless Edge; `browser_tab` failed while the user was away.
 
 ### Notepad list (latest work; nothing here is tried in Studio or StrafesNET yet)
-- **Waiting for the user's screenshots (skipped on request):** blocky sun rays through windows on aircontrol; surf_me's
+- **Was waiting for screenshots, now done (above):** blocky sun rays through windows on aircontrol; surf_me's
   scenery showing inside stages; insects' chains (110 `move_rope`, 12 `keyframe_rope`, not read at all); a missing
   particle effect on insects (its one `info_particle_system`).
 - **Bumpy ramps:** ramps with slanted ends were cut diagonally along their whole length, and the slabs of neighbouring
@@ -21,7 +38,7 @@ Updated 2026-12-23. The app is `dist/studshift/studshift.exe` (rebuild with `scr
 - **Beams and lasers** are neon parts (`BeamExport`). Coverage now lists every entity class nothing reads.
 - **Sky rooms** can have their own lighting: put a Sky, Atmosphere etc. in `SkyRooms/Room1`. None of the maps here changes its
   sky by itself. The user offered an .rbxm of the community Lighting Changer; its store page could not be read.
-- Not supported, by use in the user's maps: point_spotlight (59, techslop), sounds (35), func_fish_pool (14, garden),
+- Not supported, by use in the user's maps: sounds (35), func_fish_pool (14, garden),
   func_rotating (7), doors (4), buttons (4).
 
 ### Zone and spawn names (user has not tried it)
@@ -85,7 +102,7 @@ change this. The script worked on the key's account (2,391 mesh parts, 0 missing
 Play test of surf_nova with the new build (bonuses, boosters including angled ones, teleports, zones, frame
 rate, load time), particles, sprite glows, "Color strength". See-through and tinted meshes may ignore baked
 colours. Overlays and decals stay full bright. Not carried over: texture blending, animation, scrolling,
-reflections, 3D skybox, sounds.
+reflections, sounds.
 
 ### Cautions
 **Uploading is risky.** The account was warned twice for pictures with off-site links (surf_insects QR
