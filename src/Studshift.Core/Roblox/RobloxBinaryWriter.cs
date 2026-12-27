@@ -156,10 +156,10 @@ public static class RobloxBinaryWriter
         var time = TimeSpan.FromSeconds(Math.Round(l.ClockTime * 3600) % 86400).ToString(@"hh\:mm\:ss");
         return
         [
-            ("Ambient", Type.Color3, Rgb(l.Ambient)), ("OutdoorAmbient", Type.Color3, Rgb(l.Ambient)),
+            ("Ambient", Type.Color3, Rgb(l.Ambient)), ("OutdoorAmbient", Type.Color3, Rgb(l.OutdoorAmbient ?? l.Ambient)),
             ("Brightness", Type.Float, (float)l.Brightness), ("ColorShift_Top", Type.Color3, Rgb(l.SunColor)),
-            ("ColorShift_Bottom", Type.Color3, default(Vec3)), ("EnvironmentDiffuseScale", Type.Float, 0.4f),
-            ("EnvironmentSpecularScale", Type.Float, 0.2f), ("ExposureCompensation", Type.Float, 0f), ("GlobalShadows", Type.Bool, true),
+            ("ColorShift_Bottom", Type.Color3, default(Vec3)), ("EnvironmentDiffuseScale", Type.Float, (float)l.Diffuse),
+            ("EnvironmentSpecularScale", Type.Float, (float)l.Specular), ("ExposureCompensation", Type.Float, (float)l.Exposure), ("GlobalShadows", Type.Bool, l.Shadows),
             ("TimeOfDay", Type.String, Utf8(time)), ("GeographicLatitude", Type.Float, (float)l.GeographicLatitude),
             ("FogColor", Type.Color3, Rgb(l.FogColor)), ("FogStart", Type.Float, (float)l.FogStart), ("FogEnd", Type.Float, (float)l.FogEnd),
             // ShadowMap: hundreds of lamps cost much less than with Future.

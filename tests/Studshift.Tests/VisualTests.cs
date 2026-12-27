@@ -194,6 +194,28 @@ public class VisualTests
         Assert.Contains("textures/decals/sign.png", File.ReadAllText(temp.At("out", "textures.html")));
     }
 
+    // Studio's SurfaceAppearance, which a tinted part needs, ignores vertex colours, so the tint goes into them.
+    [Fact]
+    public void WithBakedLightAMaterialsTintIsPartOfTheVertexColours()
+    {
+        using var temp = new TempDir();
+        var pak = Zip(("materials/test/floor.vmt", "LightmappedGeneric { \"$basetexture\" \"test/floor\" \"$color\" \"[0.5 0.25 1]\" }"u8.ToArray()),
+            ("materials/test/floor.vtf", FormatTests.Vtf72(64, 1, false, 1)));
+        var faces = Bsp.Parse(FloorBsp(pak, (0, -1))).Faces(out var displacements);
+        using var assets = AssetFileSystem.ForCounterStrikeSource(null, null, pak);
+
+        var report = VisualExport.Export("m", faces, displacements, assets, pak, new CoordinateTransform(1.0 / 16), OutputDirectory.Open(temp.At("out")), baked: true);
+
+        Assert.Equal([1, 1, 1], Assert.Single(report.Meshes).Color);
+        using var gltf = JsonDocument.Parse(File.ReadAllText(temp.At("out", "m.gltf")));
+        var root = gltf.RootElement;
+        var colours = root.GetProperty("meshes")[0].GetProperty("primitives")[0].GetProperty("attributes").GetProperty("COLOR_0").GetInt32();
+        var view = root.GetProperty("bufferViews")[root.GetProperty("accessors")[colours].GetProperty("bufferView").GetInt32()];
+        var bin = File.ReadAllBytes(temp.At("out", "m.bin"));
+        var first = Enumerable.Range(0, 3).Select(i => BitConverter.ToSingle(bin, view.GetProperty("byteOffset").GetInt32() + i * 4));
+        Assert.Equal([0.5f, 0.25f, 1f], first);
+    }
+
     [Fact]
     public void RefractGlassBecomesATintedSeeThroughTexture()
     {
@@ -208,6 +230,32 @@ public class VisualTests
         var (_, _, rgba) = Images.ReadPng(File.ReadAllBytes(temp.At("out", texture.File)));
         Assert.Equal([153, 204, 255, 64], rgba[..4]);
         Assert.Contains("\"alphaMode\":\"BLEND\"", File.ReadAllText(temp.At("out", "m.gltf")));
+    }
+
+    [Fact]
+    public void TheSkyboxGoesUnderTheGroundOfEachRoomItRunsThrough()
+    {
+        using var temp = new TempDir();
+        using var assets = AssetFileSystem.ForCounterStrikeSource(null, null, Pak());
+        BspFace Floor(double from, double z) => new([new(from, 0, z), new(from, 64, z), new(from + 64, 64, z), new(from + 64, 0, z)],
+            [(0, 0), (0, 1), (1, 1), (1, 0)], new Vec3(0, 0, 1), "test/floor", default, null);
+        // Room 0 is at x below 500 and room 1 above it. The scenery runs over both, between their floors.
+        var rooms = new SkyRoomTree([[1, 0, 0, 500, -2, -1]], 2);
+        var report = VisualExport.Export("m", [Floor(0, 0), Floor(1000, 320)], 0, assets, Pak(), new CoordinateTransform(1.0 / 16),
+            OutputDirectory.Open(temp.At("out")), rooms: rooms,
+            scenery: [new([new(-2000, -2000, 160), new(-2000, 2000, 160), new(2000, 2000, 160), new(2000, -2000, 160)],
+                [(0, 0), (0, 1), (1, 1), (1, 0)], new Vec3(0, 0, 1), "test/floor", default, null)]);
+
+        // Room 0's floor is below the scenery and nothing of the room reaches it. Room 1's floor is above it.
+        Assert.Equal([0.0, 0.0], report.RoomDrops!);
+        var deep = VisualExport.Export("m", [Floor(0, 0), Floor(0, 320), Floor(1000, 320)], 0, assets, Pak(), new CoordinateTransform(1.0 / 16),
+            OutputDirectory.Open(temp.At("deep")), rooms: rooms,
+            scenery: [new([new(-2000, -2000, 160), new(-2000, 2000, 160), new(2000, 2000, 160), new(2000, -2000, 160)],
+                [(0, 0), (0, 1), (1, 1), (1, 0)], new Vec3(0, 0, 1), "test/floor", default, null)]);
+        // The scenery at 10 studs is between room 0's floors, so it goes 8 studs under the lower one.
+        Assert.Equal([-18.0, 0.0], deep.RoomDrops!);
+        // The same plane in studs: x = 500 units.
+        Assert.Equal([1, 0, 0, 31.25, -2, -1], Assert.Single(deep.RoomTree!));
     }
 
     [Fact]

@@ -17,7 +17,7 @@ using Studshift.Core.Roblox;
 public sealed partial class App(Func<string[], Task<int>> run, string? home = null)
 {
     // Change the number to make every map build again. It is the last file a build writes.
-    private const string MaterialsFile = "materials-v23.json";
+    private const string MaterialsFile = "materials-v27.json";
     private const string FlaggedFile = "flagged.json";
     private readonly string _home = Path.GetFullPath(home ?? Environment.GetEnvironmentVariable("STUDSHIFT_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Studshift Maps"));
@@ -195,11 +195,12 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 }
                 break;
             case "/place" when Built && File.Exists(Folder("collision", _map + ".rbxl")):
-                // A fresh copy each time, so a place saved from Studio is never written over.
-                var places = OutputDirectory.Open(Folder("places"), overwrite: true);
-                var copy = places.Write(places.FreeName(_map + ".rbxl"), File.ReadAllBytes(Folder("collision", _map + ".rbxl")));
-                Process.Start(new ProcessStartInfo(copy) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(PlaceCopy()) { UseShellExecute = true });
                 break;
+            // For opening from a Studio window that is already signed in to another account than the one files open with.
+            case "/placepath" when Built && File.Exists(Folder("collision", _map + ".rbxl")):
+                Json(context, PlaceCopy());
+                return;
             case "/folder" when _map != null:
                 Process.Start(new ProcessStartInfo(Folder()) { UseShellExecute = true });
                 break;
@@ -208,6 +209,13 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 return;
         }
         Json(context, State());
+    }
+
+    // A fresh copy each time, so a place saved from Studio is never written over.
+    private string PlaceCopy()
+    {
+        var places = OutputDirectory.Open(Folder("places"), overwrite: true);
+        return places.Write(places.FreeName(_map + ".rbxl"), File.ReadAllBytes(Folder("collision", _map + ".rbxl")));
     }
 
     private static readonly (string Choice, string Value)[] Scales =
@@ -442,6 +450,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     {
         Console.WriteLine("Building collision and lighting...");
         var code = await run(["convert", BspFile, "--output", Folder("collision"), "--scale", scale, "--strafesnet-names", "--overwrite", .. OwnAssets,
+            .. baked ? ["--baked-light"] : Array.Empty<string>(),
             .. File.Exists(Folder("upload", "edits.json")) ? ["--edits", Folder("upload", "edits.json")] : Array.Empty<string>()]);
         if (code != 0) return code;
         Console.WriteLine("Building textures and models...");

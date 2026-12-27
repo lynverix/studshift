@@ -2,11 +2,30 @@ using Studshift.Core.Geometry;
 
 namespace Studshift.Core.Formats;
 
-/// <summary>A sealed part of the map with sky walls, in Source units. The rest of the map is never seen from inside it.</summary>
+/// <summary>A box in Source units.</summary>
 public sealed record SkyRoom(Vec3 Low, Vec3 High)
 {
     public bool Contains(Vec3 p) =>
         p.X >= Low.X && p.X <= High.X && p.Y >= Low.Y && p.Y <= High.Y && p.Z >= Low.Z && p.Z <= High.Z;
+}
+
+/// <summary>
+/// The sealed parts of a map, numbered from 0 (the largest): nothing in one is ever seen from another. They are found by walking
+/// a tree of planes. A node is {x, y, z, distance, front, back}; a child of 0 or more is a node, and -1 - room ends the walk.
+/// The last node is the root. In Source units.
+/// </summary>
+public sealed record SkyRoomTree(IReadOnlyList<double[]> Nodes, int Count)
+{
+    public int RoomAt(Vec3 p)
+    {
+        var n = Nodes.Count - 1;
+        while (n >= 0)
+        {
+            var t = Nodes[n];
+            n = (int)t[p.X * t[0] + p.Y * t[1] + p.Z * t[2] >= t[3] ? 4 : 5];
+        }
+        return -1 - n;
+    }
 }
 
 /// <summary>The small scenery around a sky_camera, which the game draws enlarged behind the map. In Source units.</summary>
@@ -110,20 +129,21 @@ public sealed partial class Bsp
     }
 
     /// <summary>
-    /// Finds the sky rooms from the map's visibility data: groups of clusters that see each other and nothing else.
-    /// The largest group is the map itself. Groups whose bounds reach into other parts of the map are left out, because at run
-    /// time a room is only known by its bounds. Maps compiled without visibility have none.
+    /// Finds the sky rooms from the map's visibility data: groups of clusters that see each other and nothing else. Each one is
+    /// found by the map's own tree, so their bounds may overlap. Null for a map that is one piece, has no sky surfaces or was
+    /// compiled without visibility.
     /// </summary>
-    public List<SkyRoom> SkyRooms()
+    public SkyRoomTree? SkyRooms()
     {
-        var vis = Lump(LumpVisibility);
-        var leafs = Lump(LumpLeafs);
-        var models = Lump(LumpModels);
+        var vis = Lump(LumpVisibility).ToArray();
+        var leafs = Lump(LumpLeafs).ToArray();
+        var nodes = Lump(LumpNodes).ToArray();
+        var planes = Lump(LumpPlanes).ToArray();
         var leafSize = LeafSize;
-        var camera = Scenery()?.Camera;
-        if (vis.Length < 4 || models.Length < 48 || Lump(LumpNodes).Length < 32) return [];
+        var area = Scenery()?.Area;
+        if (vis.Length < 4 || Lump(LumpModels).Length < 48 || nodes.Length < 32) return null;
         var count = Int(vis, 0);
-        if (count <= 0 || 4 + (long)count * 8 > vis.Length) return [];
+        if (count <= 0 || 4 + (long)count * 8 > vis.Length) return null;
 
         var parent = Enumerable.Range(0, count).ToArray();
         int Group(int c)
@@ -149,33 +169,42 @@ public sealed partial class Bsp
             }
         }
 
-        var boxes = new List<(int Group, Vec3 Low, Vec3 High)>();
-        for (var l = 0; l + leafSize <= leafs.Length; l += leafSize)
+        // The group of a leaf players can be in, or -1 for solid, outside the map and the 3D skybox.
+        int GroupOf(int leaf)
         {
-            var cluster = (short)UShort(leafs, l + 4);
-            if (cluster < 0 || cluster >= count) continue;
-            var b = new double[6];
-            for (var i = 0; i < 6; i++) b[i] = (short)UShort(leafs, l + 8 + i * 2);
-            boxes.Add((Group(cluster), new Vec3(b[0], b[1], b[2]), new Vec3(b[3], b[4], b[5])));
+            var at = leaf * leafSize;
+            var cluster = (short)UShort(leafs, at + 4);
+            return cluster < 0 || cluster >= count || (UShort(leafs, at + 6) & 0x1FF) == area ? -1 : Group(cluster);
         }
-        var sky = new HashSet<int>();
-        foreach (var point in SkySurfacePoints())
-            if (Cluster(point) is >= 0 and var cluster && cluster < count) sky.Add(Group(cluster));
+        var found = Enumerable.Range(0, leafs.Length / leafSize).Where(l => GroupOf(l) >= 0).GroupBy(GroupOf)
+            .Where(g =>
+            {
+                double Size(int i) => g.Max(l => (short)UShort(leafs, l * leafSize + 14 + i * 2))
+                    - g.Min(l => (short)UShort(leafs, l * leafSize + 8 + i * 2));
+                return Math.Min(Size(0), Math.Min(Size(1), Size(2))) >= SmallestRoom;
+            })
+            .OrderByDescending(g => g.Count()).Select(g => g.Key).ToList();
+        var rooms = found.Select((group, room) => (group, room)).ToDictionary(r => r.group, r => r.room);
+        if (rooms.Count < 2 || !SkySurfacePoints().Any(p => GroupOf(LeafAt(p)) is var g && rooms.ContainsKey(g))) return null;
 
-        var rooms = boxes.GroupBy(b => b.Group).OrderByDescending(g => g.Count()).Skip(1).Where(g => sky.Contains(g.Key))
-            .Select(g => (g.Key, Room: new SkyRoom(
-                new Vec3(g.Min(b => b.Low.X), g.Min(b => b.Low.Y), g.Min(b => b.Low.Z)),
-                new Vec3(g.Max(b => b.High.X), g.Max(b => b.High.Y), g.Max(b => b.High.Z)))))
-            .Where(r => (r.Room.High - r.Room.Low) is var size && Math.Min(size.X, Math.Min(size.Y, size.Z)) >= SmallestRoom
-                && boxes.Where(b => b.Group != r.Key).Sum(b => Shared(b.Low, b.High, r.Room)) < 0.001 * size.X * size.Y * size.Z)
-            .Select(r => r.Room).ToList();
-        // Where two boxes overlap there is no telling which room the camera is in.
-        return [.. rooms.Where(a => !(camera is { } eye && a.Contains(eye)) && rooms.All(b => ReferenceEquals(a, b) || Shared(a.Low, a.High, b) == 0))];
+        const int Any = int.MinValue;
+        var tree = new List<double[]>();
+        var root = Build(0, 0);
+        return root < 0 ? null : new SkyRoomTree(tree, rooms.Count);
 
-        static double Shared(Vec3 low, Vec3 high, SkyRoom room) =>
-            Math.Max(0, Math.Min(high.X, room.High.X) - Math.Max(low.X, room.Low.X) - 2)
-            * Math.Max(0, Math.Min(high.Y, room.High.Y) - Math.Max(low.Y, room.Low.Y) - 2)
-            * Math.Max(0, Math.Min(high.Z, room.High.Z) - Math.Max(low.Z, room.Low.Z) - 2);
+        // Branches that lead to only one room are left out. Where no room is, either answer will do.
+        int Build(int node, int depth)
+        {
+            if (depth > nodes.Length / 32) throw new InvalidDataException("BSP model tree contains a cycle.");
+            if (node < 0) return rooms.TryGetValue(GroupOf(-1 - node), out var room) ? -1 - room : Any;
+            var front = Build(Int(nodes, node * 32 + 4), depth + 1);
+            var back = Build(Int(nodes, node * 32 + 8), depth + 1);
+            if (front == Any) return back;
+            if (back == Any || (front < 0 && front == back)) return front;
+            var p = Int(nodes, node * 32) * 20;
+            tree.Add([Float(planes, p), Float(planes, p + 4), Float(planes, p + 8), Float(planes, p + 12), front, back]);
+            return tree.Count - 1;
+        }
     }
 
     // A point just in front of each sky surface of the world.
@@ -207,8 +236,6 @@ public sealed partial class Bsp
         }
         return result;
     }
-
-    private int Cluster(Vec3 at) => (short)UShort(Lump(LumpLeafs), LeafAt(at) * LeafSize + 4);
 
     private int LeafAt(Vec3 at)
     {

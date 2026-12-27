@@ -17,7 +17,9 @@ public sealed record UploadPlan(IReadOnlyList<UploadItem> Images, IReadOnlyList<
     public required IReadOnlyDictionary<string, UploadItem> Textures { get; init; }
     public bool Baked { get; init; }
     /// <summary>Lowest then highest corner of each sky room, in studs.</summary>
-    public IReadOnlyList<double[]> Rooms { get; init; } = [];
+    /// <summary>One entry per sky room: how far down the 3D skybox goes while the camera is in it.</summary>
+    public IReadOnlyList<double> Rooms { get; init; } = [];
+    public IReadOnlyList<double[]> RoomTree { get; init; } = [];
     /// <summary>Roblox Sky property to its picture.</summary>
     public IReadOnlyDictionary<string, UploadItem> Sky { get; init; } = new Dictionary<string, UploadItem>();
     public IEnumerable<UploadItem> Items => Images.Concat(Models.Select(m => m.Item));
@@ -40,8 +42,11 @@ public static class MapUpload
         	for _, c in l:GetChildren() do
         		if c:IsA("ColorCorrectionEffect") or c:IsA("Atmosphere") then c:Destroy() end
         	end
-        	l.Ambient, l.OutdoorAmbient, l.Brightness = Color3.new(1, 1, 1), Color3.new(1, 1, 1), 0
-        	l.EnvironmentDiffuseScale, l.EnvironmentSpecularScale, l.ExposureCompensation = 0, 0, 0
+        	local script = map:FindFirstChild("LightingScript")
+        	if not (script and script.Source:find("-- Studshift: CS:S lighting", 1, true)) then
+        		l.Ambient, l.OutdoorAmbient, l.Brightness = Color3.new(1, 1, 1), Color3.new(1, 1, 1), 0
+        		l.EnvironmentDiffuseScale, l.EnvironmentSpecularScale, l.ExposureCompensation = 0, 0, 0
+        	end
         	for _, d in map:GetDescendants() do
         		if d:IsA("Light") then d.Enabled = false end
         	end
@@ -86,6 +91,10 @@ public static class MapUpload
         			"\tif old then old:Destroy() end", "\tchild.Parent = l", "end", "" } do
         			table.insert(lines, line)
         		end
+        		local before = map:FindFirstChild("LightingScript")
+        		if before and before.Source:find("-- Studshift: CS:S lighting", 1, true) then
+        			table.insert(lines, 2, "-- Studshift: CS:S lighting")
+        		end
         		local new = Instance.new("Script")
         		new.Name = "LightingScript"
         		new.Source = table.concat(lines, "\n")
@@ -106,27 +115,50 @@ public static class MapUpload
     /// Adds the one client script a map with sky rooms needs. Roblox has no surface that shows the sky and hides
     /// what is behind it, so whatever cannot be seen from the camera's room is hidden on that player's screen.
     /// </summary>
-    private static string RoomScript(IReadOnlyList<double[]> rooms)
+    private static string RoomScript(IReadOnlyList<double> drops, IReadOnlyList<double[]> tree)
     {
-        static string V(double[] b, int at) =>
-            string.Create(CultureInfo.InvariantCulture, $"Vector3.new({b[at]:0.###}, {b[at + 1]:0.###}, {b[at + 2]:0.###})");
-        var boxes = string.Join('\n', rooms.Select(b => "\t{ " + V(b, 0) + ", " + V(b, 3) + " },"));
+        var nodes = string.Join('\n', tree.Select(n =>
+            "\t{ " + string.Join(", ", n.Select(v => v.ToString("0.######", CultureInfo.InvariantCulture))) + " },"));
+        var lower = string.Join(", ", drops.Select(v => v.ToString("0.###", CultureInfo.InvariantCulture)));
         return $$"""
             do -- sky rooms
             	local ok, problem = pcall(function()
             		local new = Instance.new("Script")
             		new.Name = "SkyRooms"
             		new.RunContext = Enum.RunContext.Client
-            		new.Source = [==[
+            		-- The water parts are gone once the map runs, so the script carries a list of them.
+            		local origin, water = map.StudshiftOrigin.CFrame, {}
+            		for _, p in map:GetDescendants() do
+            			if p:IsA("BasePart") and p.Name == "{{TerrainWater.PartName}}" then
+            				local wedge = p:IsA("WedgePart") or (p:IsA("Part") and p.Shape == Enum.PartType.Wedge)
+            				table.insert(water, string.format("\t{ CFrame.new(%s), Vector3.new(%s), %s },",
+            					tostring(origin:ToObjectSpace(p.CFrame)), tostring(p.Size), tostring(wedge)))
+            			end
+            		end
+            		local source = [==[
             -- Written by Studshift. Shows only the part of the map the camera is in, so the sky fills the walls of a sky box.
             -- It changes only what this player sees, and only does work when the camera goes in or out.
             local map = script.Parent
             local origin = map:WaitForChild("StudshiftOrigin")
             local visuals = map:WaitForChild("Visuals")
-            local rooms = {
-            {{boxes}}
+            -- The planes that divide the rooms: {x, y, z, distance, front, back}. The last one is the first to be tested.
+            local tree = {
+            {{nodes}}
             }
-            local current = 0
+            -- How far down the 3D skybox goes in each room, so its ground is never inside a stage.
+            local drops = { {{lower}} }
+            local current = -1
+            -- Where the 3D skybox was built, and which particles the map had switched on.
+            local home, emitting = {}, {}
+
+            local function find(at)
+            	local n = #tree - 1
+            	repeat
+            		local t = tree[n + 1]
+            		n = if at.X * t[1] + at.Y * t[2] + at.Z * t[3] >= t[4] then t[5] else t[6]
+            	until n < 0
+            	return -1 - n
+            end
 
             -- Optional: what is inside this script's folder "Room1" (or "Room0", the main map) is in Lighting while the camera is
             -- in that room: a Sky, Atmosphere, Bloom and so on. An attribute on the folder named after a Lighting property,
@@ -162,31 +194,71 @@ public static class MapUpload
             		-- Room -1 is the 3D skybox, which is seen from everywhere.
             		local room = part:GetAttribute("Room") or 0
             		part.LocalTransparencyModifier = if room == current or room == -1 then 0 else 1
+            		if room == -1 and current >= 0 then
+            			home[part] = home[part] or part.CFrame
+            			part.CFrame = home[part] + origin.CFrame:VectorToWorldSpace(Vector3.new(0, drops[current + 1], 0))
+            		end
             	end
+            end
+
+            -- Terrain water is not a part either, so this player's copy only holds the water of the camera's room.
+            -- {place from StudshiftOrigin, size, is a wedge}
+            local water = {
+            --WATER--
+            }
+            local terrain = workspace.Terrain
+
+            local function fill(box, material)
+            	local at = origin.CFrame * box[1]
+            	if box[3] then terrain:FillWedge(at, box[2], material) else terrain:FillBlock(at, box[2], material) end
+            end
+
+            local function pour()
+            	if #water == 0 or current < 0 then return end
+            	-- White and clear, because far-off water is drawn solid in this colour.
+            	terrain.WaterColor = Color3.new(1, 1, 1)
+            	terrain.WaterTransparency = 1
+            	-- Reflections put the blue of the sky on it.
+            	terrain.WaterReflectance = 0
+            	for _, box in water do
+            		if find(box[1].Position) ~= current then fill(box, Enum.Material.Air) end
+            	end
+            	for _, box in water do
+            		if find(box[1].Position) == current then fill(box, Enum.Material.Water) end
+            	end
+            end
+
+            -- Smoke and fire are not parts, so they are switched off in the other rooms.
+            local function emit(emitter)
+            	if not emitter:IsA("ParticleEmitter") or not emitter.Parent:IsA("BasePart") then return end
+            	if emitting[emitter] == nil then emitting[emitter] = emitter.Enabled end
+            	local here = find(origin.CFrame:PointToObjectSpace(emitter.Parent.Position)) == current
+            	emitter.Enabled = here and emitting[emitter]
+            	if not here then emitter:Clear() end
             end
 
             local function update()
             	local at = origin.CFrame:PointToObjectSpace(workspace.CurrentCamera.CFrame.Position)
-            	local room = 0
-            	for i, box in rooms do
-            		if at:Max(box[1]) == at and at:Min(box[2]) == at then
-            			room = i
-            			break
-            		end
-            	end
+            	local room = find(at)
             	if room == current then return end
             	current = room
             	for _, part in visuals:GetDescendants() do show(part) end
+            	for _, c in map:GetDescendants() do emit(c) end
             	light(room)
+            	pour()
             end
 
             visuals.DescendantAdded:Connect(show)
-            for _, part in visuals:GetDescendants() do show(part) end
+            map.DescendantAdded:Connect(emit)
+            update()
+            -- The map's own water can reach this player after the first pour.
+            for _, seconds in { 1, 3, 8, 20 } do task.delay(seconds, pour) end
             game:GetService("RunService"):BindToRenderStep("StudshiftSkyRooms", Enum.RenderPriority.Camera.Value + 1, update)
             ]==]
+            		new.Source = string.gsub(source, "%-%-WATER%-%-", function() return table.concat(water, "\n") end)
             		-- Folders the user filled in stay when the script is made again.
             		local old = map:FindFirstChild("SkyRooms")
-            		for room = 0, {{rooms.Count}} do
+            		for room = 0, {{drops.Count - 1}} do
             			local look = old and old:FindFirstChild("Room" .. room)
             			if not look then
             				look = Instance.new("Folder")
@@ -237,7 +309,7 @@ public static class MapUpload
         }).ToList();
 
         // Identical files under two names are one upload.
-        return new UploadPlan([.. textures.Values.DistinctBy(i => i.Key)], models) { Textures = textures, Sky = sky, Baked = report.Baked, Rooms = report.Rooms ?? [] };
+        return new UploadPlan([.. textures.Values.DistinctBy(i => i.Key)], models) { Textures = textures, Sky = sky, Baked = report.Baked, Rooms = report.RoomDrops ?? [], RoomTree = report.RoomTree ?? [] };
     }
 
     /// <summary>
@@ -498,7 +570,7 @@ public static class MapUpload
             end
             {{(plan.Baked ? BakedScript : "")}}
             {{SaveLightingScript}}
-            {{(plan.Rooms.Count > 0 ? RoomScript(plan.Rooms) : "")}}
+            {{(plan.Rooms.Count > 0 ? RoomScript(plan.Rooms, plan.RoomTree) : "")}}
 
             local missing = 0
             for name in meshes do

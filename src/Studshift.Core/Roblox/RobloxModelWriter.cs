@@ -9,7 +9,7 @@ public sealed class RobloxInstance(string className, string name)
 {
     public string ClassName { get; } = className;
     public string Name { get; } = name;
-    public RobloxPart? Part { get; init; }
+    public RobloxPart? Part { get; set; }
     public Vec3? Velocity { get; init; }
     public RobloxLight? Light { get; init; }
     public RobloxParticles? Particles { get; init; }

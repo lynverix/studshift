@@ -58,6 +58,7 @@ public static class CollisionExporter
         var doors = StrafesNetNaming.OpenedDoors(map);
         var zones = naming is null ? [] : JoinZones(map, naming, transform, warnings);
         var joined = new HashSet<MapEntity>(ReferenceEqualityComparer.Instance);
+        var solids = new List<List<Polygon>>();
         foreach (var brush in map.Brushes)
         {
             cancel.ThrowIfCancellationRequested();
@@ -90,8 +91,9 @@ public static class CollisionExporter
                 continue;
             }
             if (whole != null) parts = [whole];
-            // Each piece of a split booster would boost again, and a zone should be one part: box those brushes.
+            // Each piece of a split booster would boost again, and a start should be one part: box those brushes.
             if (parts.Count > 1 && category == "Triggers" && naming != null && naming.TriggerName(brush.Entity) is null
+                && naming.Zone(brush.Entity)?.EndsWith("Finish", StringComparison.Ordinal) != true
                 && (naming.Zone(brush.Entity) ?? (object?)StrafesNetNaming.Boost(brush.Entity) ?? StrafesNetNaming.Launch(brush.Entity)) != null)
             {
                 parts = [PartDecomposer.Enclose(faces)];
@@ -112,6 +114,7 @@ public static class CollisionExporter
             oversized += parts.Count(p => Math.Max(p.Size.X, Math.Max(p.Size.Y, p.Size.Z)) > MaxPartSize);
 
             var style = Styles[category];
+            if (style.Collide) solids.Add(faces);
             var transparency = !showHidden && IsUndrawn(category, brush) ? 1 : style.Transparency;
             var boost = naming != null ? StrafesNetNaming.Boost(brush.Entity) : null;
             // StrafesNET boosts whoever enters a part that cannot be stood on, so a falling player would lose
@@ -193,6 +196,7 @@ public static class CollisionExporter
                 instance.Attributes.Add(new("Studshift_Guessed", spawn.Guessed ? "true" : "false"));
                 Folder("Spawns").Children.Add(instance);
             }
+            CenterStarts(folders.Values, naming, transform, solids);
             warnings.AddRange(naming.Warnings);
             var borderline = map.Brushes.Count(StrafesNetNaming.IsBorderline);
             if (borderline > 0)
@@ -221,12 +225,13 @@ public static class CollisionExporter
         static void Count(Dictionary<string, int> d, string key) => d[key] = d.GetValueOrDefault(key) + 1;
     }
 
-    // StrafesNET expects one part per zone, so a trigger made of several brushes becomes the box around them,
-    // unless most of that box would be space the trigger neither covers nor surrounds.
+    // StrafesNET expects one start part per course, so a start made of several brushes becomes the box around them,
+    // unless most of that box would be space the trigger neither covers nor surrounds. A finish may be several parts,
+    // so it keeps its exact shape: a box round a frame or a hoop would end the run in mid air over the hole.
     private static Dictionary<MapEntity, RobloxPart> JoinZones(MapModel map, StrafesNetNaming naming, CoordinateTransform transform, List<string> warnings)
     {
         var boxes = new Dictionary<MapEntity, RobloxPart>(ReferenceEqualityComparer.Instance);
-        foreach (var group in map.Brushes.Where(b => naming.Zone(b.Entity) != null && naming.TriggerName(b.Entity) is null)
+        foreach (var group in map.Brushes.Where(b => naming.Zone(b.Entity)?.EndsWith("Start", StringComparison.Ordinal) == true && naming.TriggerName(b.Entity) is null)
             .GroupBy(b => b.Entity!, (IEqualityComparer<MapEntity>)ReferenceEqualityComparer.Instance))
         {
             var brushes = group.Select(b => BrushBuilder.Build([.. b.Sides.Select(s => s.Plane)])?.Select(transform.Apply).ToList()).OfType<List<Polygon>>().ToList();
@@ -270,6 +275,53 @@ public static class CollisionExporter
             return faces.Sum(f => Enumerable.Range(1, f.Vertices.Count - 2)
                 .Sum(i => Math.Abs((f.Vertices[0] - from).Dot((f.Vertices[i] - from).Cross(f.Vertices[i + 1] - from))) / 6));
         }
+    }
+
+    // StrafesNET's restart puts the player by the start part, so each start becomes a thin slab on the floor under its
+    // course's spawn. In the game a taller part left the player in the air, and one reaching under the floor put them
+    // below it. CS:S often hangs a narrow box round a spawn, and the slab also keeps the restart under that. The edge
+    // the spawn faces stays where it was, so the timer starts where it did; the others move out, or in behind the player.
+    private static void CenterStarts(IEnumerable<RobloxInstance> folders, StrafesNetNaming naming, CoordinateTransform transform, List<List<Polygon>> solids)
+    {
+        // The spawn pad's top is at the destination. Farther down than Reach there is no floor to speak of.
+        const double Standing = 3, Height = 8, Reach = 32;
+        foreach (var start in folders.SelectMany(f => f.Children).Where(c => c.Name.EndsWith("Start", StringComparison.Ordinal) && c.Part is { Kind: PartKind.Block }))
+        {
+            var corners = start.Part!.Corners().ToList();
+            Vec3 low = new(corners.Min(c => c.X), corners.Min(c => c.Y), corners.Min(c => c.Z)), high = new(corners.Max(c => c.X), corners.Max(c => c.Y), corners.Max(c => c.Z));
+            // A turned part has no edges along the axes to keep.
+            if (corners.Any(c => Off(c.X, low.X, high.X) || Off(c.Y, low.Y, high.Y) || Off(c.Z, low.Z, high.Z))) continue;
+            var inside = naming.Spawns.Select(s => (s.Yaw, At: transform.Point(s.Origin) + new Vec3(0, Standing, 0)))
+                .Where(s => s.At.X > low.X && s.At.X < high.X && s.At.Y > low.Y && s.At.Y < high.Y + Standing && s.At.Z > low.Z && s.At.Z < high.Z)
+                .OrderBy(s => (s.At - (low + high) / 2).Length).ToList();
+            if (inside.Count == 0) continue;
+            var (yaw, at) = inside[0];
+            // How far below the spawn each brush begins, straight down. Null when the line misses it.
+            var drop = solids.Select(faces =>
+            {
+                double enter = double.MinValue, leave = double.MaxValue;
+                foreach (var f in faces)
+                {
+                    var (rate, over) = (-f.Normal.Y, f.Normal.Dot(at - f.Vertices[0]));
+                    if (Math.Abs(rate) < 1e-9) { if (over > 1e-9) return (double?)null; }
+                    else if (rate < 0) enter = Math.Max(enter, -over / rate);
+                    else leave = Math.Min(leave, -over / rate);
+                }
+                return enter <= leave && enter > 0 ? enter : null;
+            }).Min();
+            var floor = drop <= Reach ? at.Y - drop.Value : at.Y - Standing;
+            var (sin, cos) = Math.SinCos(yaw * Math.PI / 180);
+            var facing = CoordinateTransform.Direction(new Vec3(cos, sin, 0));
+            var alongX = Math.Abs(facing.X) >= Math.Abs(facing.Z);
+            double x = Half(at.X, low.X, high.X, alongX ? facing.X : 0), z = Half(at.Z, low.Z, high.Z, alongX ? 0 : facing.Z);
+            start.Part = new RobloxPart(PartKind.Block, new Vec3(x * 2, Height, z * 2), new Vec3(at.X, floor + Height / 2, at.Z),
+                new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1));
+        }
+
+        static bool Off(double value, double low, double high) => Math.Abs(value - low) > 0.01 && Math.Abs(value - high) > 0.01;
+
+        static double Half(double at, double low, double high, double facing) =>
+            facing > 0.5 ? high - at : facing < -0.5 ? at - low : Math.Max(at - low, high - at);
     }
 
     // Clips, triggers, tool textures and effect volumes are not rendered by the game.

@@ -7,7 +7,13 @@ namespace Studshift.Core.Roblox;
 public sealed record RobloxLighting(
     (int R, int G, int B) SunColor, (int R, int G, int B) Ambient, double Brightness,
     double ClockTime, double GeographicLatitude,
-    (int R, int G, int B) FogColor, double FogStart, double FogEnd, double Punch = 1);
+    (int R, int G, int B) FogColor, double FogStart, double FogEnd, double Punch = 1,
+    (int R, int G, int B)? OutdoorAmbient = null, double Exposure = 0, double Diffuse = 0.4, double Specular = 0.2, bool Shadows = true, bool Baked = false);
+
+/// <summary>What the user changed about Lighting; null keeps the map's value. Colours are "#rrggbb", distances studs.</summary>
+public sealed record LightingEdit(string? Ambient = null, string? OutdoorAmbient = null, double? Brightness = null, string? SunColor = null,
+    double? ClockTime = null, double? Latitude = null, double? Exposure = null, double? Diffuse = null, double? Specular = null, bool? Shadows = null,
+    bool? Fog = null, string? FogColor = null, double? FogStart = null, double? FogEnd = null);
 
 /// <summary>
 /// The lighting script StrafesNET maps carry: it sets Lighting properties and moves its own children
@@ -15,6 +21,38 @@ public sealed record RobloxLighting(
 /// </summary>
 public static class LightingExport
 {
+    /// <summary>A line of LightingScript saying its values already suit CS:S lighting, so the Studio script keeps them.</summary>
+    public const string BakedMark = "-- Studshift: CS:S lighting";
+
+    private const double NoFog = 100000;
+
+    /// <summary>The map's lighting as it will be set: flat white under CS:S lighting and without fog, then the user's changes.</summary>
+    public static RobloxLighting Edited(RobloxLighting l, LightingEdit? e, bool baked)
+    {
+        // The meshes carry the map's own light, so Roblox must show them evenly and add none of its own.
+        if (baked) l = l with { Ambient = (255, 255, 255), OutdoorAmbient = (255, 255, 255), Brightness = 0, Diffuse = 0, Specular = 0, Baked = true };
+        e ??= new LightingEdit();
+        static (int, int, int)? Colour(string? hex) => MapEdits.Rgb(hex) is var (r, g, b) ? (r, g, b) : null;
+        static double Within(double? value, double otherwise, double low, double high) =>
+            value is { } v && double.IsFinite(v) ? Math.Clamp(v, low, high) : otherwise;
+        return l with
+        {
+            Ambient = Colour(e.Ambient) ?? l.Ambient,
+            OutdoorAmbient = Colour(e.OutdoorAmbient) ?? l.OutdoorAmbient,
+            Brightness = Within(e.Brightness, l.Brightness, 0, 10),
+            SunColor = Colour(e.SunColor) ?? l.SunColor,
+            ClockTime = Within(e.ClockTime, l.ClockTime, 0, 24),
+            GeographicLatitude = Within(e.Latitude, l.GeographicLatitude, -90, 90),
+            Exposure = Within(e.Exposure, l.Exposure, -5, 5),
+            Diffuse = Within(e.Diffuse, l.Diffuse, 0, 1),
+            Specular = Within(e.Specular, l.Specular, 0, 1),
+            Shadows = e.Shadows ?? l.Shadows,
+            FogColor = Colour(e.FogColor) ?? l.FogColor,
+            FogStart = e.Fog != true ? NoFog : Within(e.FogStart, l.FogStart, 0, NoFog),
+            FogEnd = e.Fog != true ? NoFog : Within(e.FogEnd, l.FogEnd, 0, NoFog),
+        };
+    }
+
     public static RobloxLighting Read(MapModel map, CoordinateTransform transform)
     {
         var sun = map.Entities.FirstOrDefault(e => e.ClassName.Equals("light_environment", StringComparison.OrdinalIgnoreCase));
@@ -34,6 +72,11 @@ public static class LightingExport
 
         var light = Numbers(sun?.Get("_light"));
         var ambient = Numbers(sun?.Get("_ambient"));
+        // Source fog can stop short of hiding anything (fogmaxdensity). Roblox fog always ends solid, so the end is
+        // moved out until it is only that dense where the map's fog ended.
+        double start = Math.Max(0, (Number(fog?.Get("fogstart")) ?? 0) * transform.Scale), most = Math.Clamp(Number(fog?.Get("fogmaxdensity")) ?? 1, 0, 1);
+        var reach = Number(fog?.Get("fogend")) is { } end and > 0 && most > 0 ? Math.Min(NoFog - 1, start + (end * transform.Scale - start) / most) : NoFog;
+
         return new RobloxLighting(
             light.Length >= 3 ? Color(light) : (255, 255, 255),
             ambient.Length >= 4 ? Ambient(ambient) : (70, 70, 70),
@@ -41,8 +84,7 @@ public static class LightingExport
             light.Length >= 4 ? Math.Clamp(light[3] / 100, 1, 3) : 2,
             clock, latitude,
             Numbers(fog?.Get("fogcolor")) is { Length: >= 3 } color ? Color(color) : (192, 192, 192),
-            Math.Max(0, (Number(fog?.Get("fogstart")) ?? 0) * transform.Scale),
-            Number(fog?.Get("fogend")) is { } end and > 0 ? end * transform.Scale : 100000);
+            start, reach);
     }
 
     public static RobloxInstance Script(RobloxLighting l)
@@ -50,13 +92,14 @@ public static class LightingExport
         static string N(double value) => Math.Round(value, 4).ToString(CultureInfo.InvariantCulture);
         static string C((int R, int G, int B) c) => $"Color3.fromRGB({c.R}, {c.G}, {c.B})";
         var source = new StringBuilder("local l = game:GetService(\"Lighting\")\n\n");
+        if (l.Baked) source.Append(BakedMark + "\n");
         foreach (var (property, value) in new[]
         {
             ("Ambient", C(l.Ambient)), ("Brightness", N(l.Brightness)),
             ("ColorShift_Bottom", C((0, 0, 0))), ("ColorShift_Top", C(l.SunColor)),
-            ("EnvironmentDiffuseScale", "0.4"), ("EnvironmentSpecularScale", "0.2"), ("GlobalShadows", "true"),
-            ("OutdoorAmbient", C(l.Ambient)), ("ClockTime", N(l.ClockTime)), ("GeographicLatitude", N(l.GeographicLatitude)),
-            ("ExposureCompensation", "0"), ("FogColor", C(l.FogColor)), ("FogEnd", N(l.FogEnd)), ("FogStart", N(l.FogStart)),
+            ("EnvironmentDiffuseScale", N(l.Diffuse)), ("EnvironmentSpecularScale", N(l.Specular)), ("GlobalShadows", l.Shadows ? "true" : "false"),
+            ("OutdoorAmbient", C(l.OutdoorAmbient ?? l.Ambient)), ("ClockTime", N(l.ClockTime)), ("GeographicLatitude", N(l.GeographicLatitude)),
+            ("ExposureCompensation", N(l.Exposure)), ("FogColor", C(l.FogColor)), ("FogEnd", N(l.FogEnd)), ("FogStart", N(l.FogStart)),
         })
             source.Append($"l.{property} = {value}\n");
         source.Append("\n-- Lighting children\nfor _, child in script:GetChildren() do\n\tlocal old = l:FindFirstChild(child.Name)\n\tif old then old:Destroy() end\n\tchild.Parent = l\nend\n");

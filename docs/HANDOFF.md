@@ -1,8 +1,56 @@
 # Handoff
 
 ## Start here (latest; overrides anything older below)
+
+### Skyboxes, 2026-12-27 (built and unit tested; not yet seen in Roblox)
+The user's four 13:1x screenshots: other stages showed above each stage, and the 3D skybox ground had holes.
+- **Cause 1:** `SkyRooms` kept only rooms whose bounds overlapped nothing, so most stages were not rooms. It now takes
+  every group of clusters that see each other and nothing else, and finds the camera's room with the BSP tree
+  (`SkyRoomTree`, pruned to the planes that separate rooms). surf_me: 11 rooms; every stage teleport is in its own,
+  except tele5, which shares the hub's (CS:S sees them together).
+- **Cause 2:** the enlarged scenery was cut wherever the map is (`OutsideMap`). With rooms it is left whole, and the client
+  script lowers it by the camera room's `RoomDrops` (surf_me: up to 839 studs). Maps without rooms are still cut.
+  The app preview uses the largest drop. In Studio edit mode the ground still runs through the stages; press Play.
+- The script also switches off smoke and fire of other rooms. Lights of other rooms are left on.
+- To apply: rebuild in the app (materials-v27), upload the changed models and Open Use them, rebuild the place.
+  surf_me goes from 511 to 574 meshes. The new exe is published.
+- Committed 2026-12-27, not pushed. User: 60 fps went away after rejoining. Far-off terrain water turns solid white,
+  which they dislike; open.
+- User, 2026-12-27: surf_me skybox "is better". Open: sometimes the current stage's first part is visible (screenshot to come). Terrain water cannot be hidden by the sky script and turns solid blue far away (Roblox renders water transparency only close up); advised unticking it (no upload needed).
+- Sky script now also keeps only the camera room's terrain water (client side) and makes it white and clear, a try
+  against far-off water turning blue. `surf_me_sky_script.lua` in the root pastes it into a built place. Not seen in Roblox.
+  Hiding sections within one stage would need meshes split by per-cluster visibility (rebuild and upload); asked first.
+- User: water blue up close, game at 60 fps (their max 240) after pasting; reflectance set to 0, cause of fps unknown. Open:
+  R put them in the air beside the spawn box: StrafesNET restarts at the middle of MapStart. Start parts are now centred on
+  their course's spawn (front edge kept). At spawn height R put the user inside CS:S's anti-speed box and they fell to
+  death, so the middle now goes 6 studs over the floor, under the box: surf_me MapStart at -798.9, -54, 192.
+  **Confirmed by the user 2026-12-27:** 8-stud slabs on the floor work. Reaching under the floor put them below it (how the
+  live game picks the spot is not known). The exporter now builds starts that way; a higher platform inside a start is
+  no longer covered.
+- Alt accounts: "Open in Studio" opens with whatever account Windows-launched Studio picks; no documented argument chooses
+  one. Added "Copy place path" (Ctrl+O in the alt's Studio window). Copy place path opens on the alt (user, 2026-12-27). Still to try, remind the user: (2) switch Studio to the alt, close all, Open in Studio; (3) remove the main from Studio's account menu.
+- **Next:** the user checks it in Roblox; then fewer collision parts while staying very accurate.
+
 Updated 2026-12-27. The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`).
-230 tests pass, 2 skipped. All work up to and including 2026-12-27 is committed (not pushed).
+236 tests pass, 2 skipped. Earlier work is committed (not pushed); the fixes just below are not committed.
+
+### After the user's surf_me test, 2026-12-27 (fixed, not yet seen in Roblox)
+The user: everything else was fine; water untested and accepted as it is.
+- **Stuck at stage 2:** tele2 sits in CS:S's anti-speed box (open below, about 3 studs inside). The user's `edits.json` had
+  `Spawn2` set to Collides, so the player stood in it. No code change: untick it and rebuild.
+- **Untinted stage 5 surface:** `$color` materials (BUMPY_WALL_02) got a SurfaceAppearance, which ignores vertex colours.
+  With CS:S lighting the tint now goes into the vertex colours. See-through and glowing meshes still use SurfaceAppearance.
+- **Bonus4Finish, Bonus3Finish, MapFinish:** boxes reached over the hole a finish frames. A finish is now never joined or
+  boxed: it keeps its exact shape as several parts with one name. Assumes StrafesNET takes that (its validator lists no
+  duplicate-finish check). Starts still become one box.
+- **Lighting and fog panel** (Lights tab, `Edits.Lighting`, `LightingExport.Edited`): live preview; saved into
+  LightingScript and the place on rebuild. `convert --baked-light` puts the flat CS:S values in the script and the Studio
+  script then keeps them. Fog and ambient seen in the app preview; not seen in Studio.
+- "Color strength" is disabled with CS:S lighting, because the Studio script removes that effect.
+- **Fog is off by default** (user). Ticking it uses the map's colour and distances, with the end pushed out by
+  `fogmaxdensity` (surf_me: .2, so 2,000 studs becomes 10,000). The user wants to work on the skybox next (2026-12-28).
+- Maps rebuild once (materials-v26); surf_me's bumpy_wall_02 models upload again.
+- **Next, user's order:** (1) sky walls (done above); (2) fewer collision parts while staying very accurate.
 
 ### Latest, 2026-12-27 (seen in the app preview only, not in Studio or StrafesNET)
 Maps rebuild once (materials-v23) and their prop models upload again.
@@ -71,7 +119,7 @@ The three `Screenshot 2026-12-26 *.png` files in the root are the user's (aircon
 - A destination belongs to the start zone it sits inside; its own name is the fallback. Bonus zones keep their number
   (`NameCourses` used to renumber them 5 to 8 on surf_me).
 - `ForceTrigger#` is used for the lobby and for teleports near a higher spawn, because `Trigger#` never goes back.
-- A zone of several brushes is one box when they fill or ring it. A teleport to a missing destination is left unnamed.
+- A zone of several brushes is one box when they fill or ring it (finishes never: see the 2026-12-27 fixes above). A teleport to a missing destination is left unnamed.
 - Preview: labelled spawns, lines from teleports, links both ways in the part panel (`app.html`, `fillLinks`).
 - surf_me has not been uploaded. Not play tested: ForceTrigger names, Spawn0, the joined zone boxes.
 

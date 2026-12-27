@@ -75,6 +75,17 @@ public class AppTests
             Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
             (await http.PostAsync(root + "/map?name=surf_x.bsp", new ByteArrayContent([1]))).EnsureSuccessStatusCode();
             Assert.Contains("\"map\":\"surf_x\"", await http.GetStringAsync(root + "/state"));
+
+            foreach (var file in new[] { "visuals/visuals.json", "visuals/materials-v27.json", "collision/surf_x.rbxm", "collision/surf_x.rbxl" })
+            {
+                var path = Path.Combine(home, "surf_x", file);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, [7]);
+            }
+            var copied = await http.PostAsync(root + "/placepath", null);
+            var place = System.Text.Json.JsonSerializer.Deserialize<string>(await copied.Content.ReadAsStringAsync())!;
+            Assert.Equal(Path.Combine(home, "surf_x", "places"), Path.GetDirectoryName(place));
+            Assert.Equal([7], File.ReadAllBytes(place));
         }
         finally
         {

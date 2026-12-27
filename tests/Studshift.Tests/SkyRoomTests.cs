@@ -68,10 +68,15 @@ public class SkyRoomTests
     }
 
     [Fact]
-    public void ASealedAreaWithSkyWallsIsARoom()
+    public void SealedAreasAreRoomsFoundByTheMapsOwnTree()
     {
-        var room = Assert.Single(Map(connected: false, flags: 4).SkyRooms());
-        Assert.Equal(new SkyRoom(new Vec3(0, 0, 0), new Vec3(256, 256, 256)), room);
+        var rooms = Map(connected: false, flags: 4).SkyRooms()!;
+        Assert.Equal(2, rooms.Count);
+        // The larger area is room 0. The plane between the two leaves of that area is left out.
+        Assert.Single(rooms.Nodes);
+        Assert.Equal(1, rooms.RoomAt(new Vec3(10, 10, 10)));
+        Assert.Equal(0, rooms.RoomAt(new Vec3(-10, 10, 10)));
+        Assert.Equal(0, rooms.RoomAt(new Vec3(-500, 10, 10)));
     }
 
     [Fact]
@@ -79,7 +84,7 @@ public class SkyRoomTests
     {
         var map = Map(connected: false, flags: 4, "{ \"classname\" \"sky_camera\" \"origin\" \"100 100 100\" \"scale\" \"32\" }");
         var scenery = map.Scenery()!;
-        Assert.Empty(map.SkyRooms());
+        Assert.Null(map.SkyRooms());
         Assert.True(map.IsScenery(scenery, new Vec3(10, 10, 10)));
         Assert.Equal(new Vec3(320, 0, -64), scenery.Enlarge(new Vec3(110, 100, 98)));
         Assert.Null(Map(connected: false, flags: 4).Scenery());
@@ -104,17 +109,23 @@ public class SkyRoomTests
     [InlineData(true, 4)]
     [InlineData(false, 0)]
     public void AnAreaThatIsSeenOrHasNoSkyIsNotARoom(bool connected, int flags) =>
-        Assert.Empty(Map(connected, flags).SkyRooms());
+        Assert.Null(Map(connected, flags).SkyRooms());
 
     [Fact]
     public void OnlyMapsWithRoomsGetTheRoomScript()
     {
-        static string Script(params double[][] rooms) => MapUpload.Script("m",
-            new UploadPlan([], []) { Textures = new Dictionary<string, UploadItem>(), Rooms = rooms }, new Dictionary<string, long>());
+        static string Script(double[] drops, params double[][] tree) => MapUpload.Script("m",
+            new UploadPlan([], []) { Textures = new Dictionary<string, UploadItem>(), Rooms = drops, RoomTree = tree }, new Dictionary<string, long>());
 
-        Assert.DoesNotContain("SkyRooms", Script());
-        var script = Script([1, 2, 3, 4.5, 5, 6]);
-        Assert.Contains("{ Vector3.new(1, 2, 3), Vector3.new(4.5, 5, 6) },", script);
+        Assert.DoesNotContain("SkyRooms", Script([]));
+        var script = Script([0, -12.5], [1, 0, 0, 4.5, -1, -2]);
+        Assert.Contains("{ 1, 0, 0, 4.5, -1, -2 },", script);
+        Assert.Contains("local drops = { 0, -12.5 }", script);
+        Assert.Contains("emitter.Enabled", script);
+        // The water list is read from the parts when the Studio script runs.
+        Assert.Contains("p.Name == \"TerrainWater\"", script);
+        Assert.Contains("--WATER--", script);
+        Assert.Contains("terrain.WaterColor = Color3.new(1, 1, 1)", script);
         Assert.Contains("RunContext.Client", script);
         Assert.Contains("for room = 0, 1 do", script);
     }

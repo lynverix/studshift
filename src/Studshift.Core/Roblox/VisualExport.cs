@@ -13,7 +13,7 @@ public sealed record VisualMesh(
     string Name, string Material, int Triangles, double[] Center, double[] Size,
     string? Texture = null, string AlphaMode = "OPAQUE", double[]? Color = null, double Alpha = 1, bool Glass = false,
     bool DoubleSided = false, List<double[]>? Places = null, string? Model = null, bool Glow = false,
-    /// <summary>The sky room it belongs to, counted from 1; 0 is the rest of the map and -1 the 3D skybox, seen from everywhere. Props have one per place.</summary>
+    /// <summary>The sky room it belongs to, counted from 1; 0 is the largest of the map and -1 the 3D skybox, seen from everywhere. Props have one per place.</summary>
     int Room = 0, List<int>? PlaceRooms = null, bool Water = false);
 
 public sealed record VisualTexture(string File, string Source, bool Replaced, List<string> Materials, int Surfaces);
@@ -21,8 +21,10 @@ public sealed record VisualTexture(string File, string Source, bool Replaced, Li
 public sealed record VisualReport(
     int Surfaces, int Triangles, int Displacements, List<VisualMesh> Meshes,
     List<VisualTexture> Textures, List<string> Missing, List<string>? NotApplied = null, Dictionary<string, string>? Sky = null, bool Baked = false, double Shadows = 1,
-    /// <summary>Lowest then highest corner of each sky room, in studs.</summary>
-    List<double[]>? Rooms = null, int Detail = BakedLight.UsualDetail);
+    /// <summary>The tree that finds the sky room of a point (see SkyRoomTree), in studs.</summary>
+    List<double[]>? RoomTree = null,
+    /// <summary>For each sky room, how far down the 3D skybox goes to stay under it, in studs.</summary>
+    List<double>? RoomDrops = null, int Detail = BakedLight.UsualDetail);
 
 /// <summary>
 /// Visual geometry as glTF with external PNG textures, in studs and Roblox axes. Nothing is uploaded.
@@ -36,6 +38,7 @@ public static class VisualExport
     // Below the 2048 studs Roblox allows, for 3D skybox surfaces that are cut to fit.
     private const double SceneryCell = 2000;
     public const string SceneryPrefix = "sky3d_";
+    private const double SceneryGap = 8;
 
     private sealed record Look(string? Texture, string AlphaMode, double[] Color, bool Glass = false, bool DoubleSided = false, bool Glow = false, bool Water = false);
 
@@ -110,7 +113,7 @@ public static class VisualExport
         string name, IReadOnlyList<BspFace> faces, int displacements, AssetFileSystem assets, byte[]? pakfile,
         CoordinateTransform transform, OutputDirectory output, IReadOnlyList<string>? replacements = null, CancellationToken cancel = default,
         IReadOnlyList<PropModel>? props = null, string? sky = null, bool baked = false, double shadows = 1,
-        IReadOnlyList<SkyRoom>? rooms = null, IReadOnlyList<BspFace>? scenery = null, int detail = BakedLight.UsualDetail,
+        SkyRoomTree? rooms = null, IReadOnlyList<BspFace>? scenery = null, int detail = BakedLight.UsualDetail,
         bool geometryOnly = false)
     {
         var textures = new Dictionary<string, VisualTexture>(StringComparer.OrdinalIgnoreCase);
@@ -138,6 +141,10 @@ public static class VisualExport
                     look = look with { Color = [look.Color[0] * paint.Red, look.Color[1] * paint.Green, look.Color[2] * paint.Blue, look.Color[3] * paint.Alpha], AlphaMode = "BLEND" };
                 looks[painted] = look;
             }
+            // A tinted picture needs a SurfaceAppearance, which ignores vertex colours and so the baked light.
+            var tinted = baked && look is { AlphaMode: "OPAQUE", Texture: not null, Glow: false, Glass: false };
+            var (red, green, blue) = tinted ? (look.Color[0], look.Color[1], look.Color[2]) : (1.0, 1.0, 1.0);
+            if (tinted) look = look with { Color = [1, 1, 1, look.Color[3]] };
 
             var points = face.Vertices.Select(transform.Point).ToList();
             var normal = CoordinateTransform.Direction(face.Normal).Normalized();
@@ -152,8 +159,8 @@ public static class VisualExport
                 look.Glow || look.Glass ? new Vec3(1, 1, 1) : face.Colors?[i] ?? new Vec3(1, 1, 1))).ToList();
             var center = points.Aggregate((a, b) => a + b) / points.Count;
             // Measured just in front of the surface, so a wall belongs to the side it faces.
-            var room = distant ? -1 : prop is null && rooms is { Count: > 0 }
-                ? RoomAt(rooms, face.Vertices.Aggregate((a, b) => a + b) / face.Vertices.Count + face.Normal) : 0;
+            var room = distant ? -1 : prop is null && rooms is not null
+                ? rooms.RoomAt(face.Vertices.Aggregate((a, b) => a + b) / face.Vertices.Count + face.Normal) : 0;
             var key = prop is null
                 ? (painted.ToLowerInvariant(), Cell(center.X), Cell(center.Y), Cell(center.Z), room)
                 : ($"{prop.Name}|{number}|{face.Material}", 0L, 0L, 0L, 0);
@@ -182,7 +189,7 @@ public static class VisualExport
                     chunk.Uvs.Add((c.U - du, c.V - dv));
                     if (!baked) continue;
                     var light0 = lightmap is null ? c.Colour : BakedLight.At(lightmap, c.S, c.T);
-                    chunk.Colors.Add(new Vec3(Math.Pow(light0.X, shadows), Math.Pow(light0.Y, shadows), Math.Pow(light0.Z, shadows)));
+                    chunk.Colors.Add(new Vec3(Math.Pow(light0.X, shadows) * red, Math.Pow(light0.Y, shadows) * green, Math.Pow(light0.Z, shadows) * blue));
                 }
                 foreach (var (a, b, c) in triangles) chunk.Indices.AddRange([first + a, first + b, first + c]);
                 if (face.Light is { } light)
@@ -201,16 +208,50 @@ public static class VisualExport
             textures[file] = new VisualTexture(file, source, replaced, [], 0);
         }, missing);
         if (!geometryOnly) ExportPackedTextures();
-        var meshes = WriteGltf(name, chunks, transform, output, rooms ?? []);
+        var meshes = WriteGltf(name, chunks, transform, output, rooms);
         var report = new VisualReport(surfaces, meshes.Sum(m => m.Triangles), displacements, meshes,
             [.. textures.Values.OrderBy(t => t.File, StringComparer.OrdinalIgnoreCase)], [.. missing], [.. notApplied], skybox, baked, shadows,
-            rooms is { Count: > 0 } ? [.. rooms.Select(r => Box(transform.Point(r.Low), transform.Point(r.High)))] : null, detail);
+            rooms is null ? null : [.. rooms.Nodes.Select(Plane)], rooms is null ? null : Drops(rooms.Count), detail);
         output.Write("visuals.json", JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true }));
         if (!geometryOnly) output.Write("textures.html", Encoding.UTF8.GetBytes(Gallery(report)));
         return report;
 
-        static double[] Box(Vec3 a, Vec3 b) => [Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z),
-            Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z)];
+        double[] Plane(double[] n)
+        {
+            var normal = new Vec3(n[0], n[1], n[2]);
+            var turned = CoordinateTransform.Direction(normal).Normalized();
+            return [turned.X, turned.Y, turned.Z, turned.Dot(transform.Point(normal * n[3])), n[4], n[5]];
+        }
+
+        // Seen from inside a room, only scenery within the room's own box can be in front of it, so that is what has to go under.
+        List<double> Drops(int count) => [.. Enumerable.Range(0, count).Select(room =>
+        {
+            var points = chunks.Where(c => c.Places is null && c.Room == room).SelectMany(c => c.Positions)
+                .Concat(chunks.SelectMany(c => c.Places ?? []).Where(p => rooms!.RoomAt(p.Origin) == room).Select(p => transform.Point(p.Origin)))
+                .ToList();
+            if (points.Count == 0) return 0;
+            var (low, high) = Bounds(points);
+            var top = double.MinValue;
+            foreach (var chunk in chunks.Where(c => c.Room < 0 && c.Places is null))
+                for (var i = 0; i + 2 < chunk.Indices.Count; i += 3)
+                {
+                    var (least, most) = Bounds([.. Enumerable.Range(i, 3).Select(j => chunk.Positions[chunk.Indices[j]])]);
+                    if (most.X >= low.X && least.X <= high.X && most.Z >= low.Z && least.Z <= high.Z && most.Y > low.Y && least.Y < high.Y)
+                        top = Math.Max(top, most.Y);
+                }
+            return top == double.MinValue ? 0 : Math.Floor(low.Y - SceneryGap - top);
+        })];
+
+        static (Vec3 Low, Vec3 High) Bounds(IReadOnlyList<Vec3> points)
+        {
+            Vec3 low = points[0], high = points[0];
+            foreach (var p in points)
+            {
+                low = new Vec3(Math.Min(low.X, p.X), Math.Min(low.Y, p.Y), Math.Min(low.Z, p.Z));
+                high = new Vec3(Math.Max(high.X, p.X), Math.Max(high.Y, p.Y), Math.Max(high.Z, p.Z));
+            }
+            return (low, high);
+        }
 
         string? Replacement(string file) => replacements?.Select(folder => Path.Combine(folder, file["textures/".Length..])).FirstOrDefault(File.Exists);
 
@@ -398,15 +439,8 @@ public static class VisualExport
             columns[0].Z, columns[1].Z, columns[2].Z];
     }
 
-    private static int RoomAt(IReadOnlyList<SkyRoom> rooms, Vec3 point)
-    {
-        for (var i = 0; i < rooms.Count; i++)
-            if (rooms[i].Contains(point)) return i + 1;
-        return 0;
-    }
-
     private static List<VisualMesh> WriteGltf(
-        string name, List<Chunk> chunks, CoordinateTransform transform, OutputDirectory output, IReadOnlyList<SkyRoom> rooms)
+        string name, List<Chunk> chunks, CoordinateTransform transform, OutputDirectory output, SkyRoomTree? rooms)
     {
         var bin = new MemoryStream();
         var writer = new BinaryWriter(bin);
@@ -535,7 +569,7 @@ public static class VisualExport
                 look.Texture, look.AlphaMode,
                 // Untextured colours are linear for glTF; Roblox wants display values.
                 [.. look.Color.Take(3).Select((c, i) => (look.Texture is null ? Math.Pow(c, 1 / 2.2) : c) * tint[i])], look.Color[3], look.Glass, look.DoubleSided, places, chunk.Model, look.Glow,
-                chunk.Room, rooms.Count > 0 ? chunk.Places?.Select(p => RoomAt(rooms, p.Origin)).ToList() : null, look.Water));
+                chunk.Room, rooms is null ? null : chunk.Places?.Select(p => rooms.RoomAt(p.Origin)).ToList(), look.Water));
         }
 
         if (result.Count == 0) return result;

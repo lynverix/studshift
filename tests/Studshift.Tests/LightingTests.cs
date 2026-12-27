@@ -62,6 +62,31 @@ public class LightingTests
     }
 
     [Fact]
+    public void UserChangesGoOverTheFlatLightOfABakedMap()
+    {
+        var map = Read(Entity(("classname", "env_fog_controller"), ("fogenable", "1"), ("fogend", "1600"), ("fogcolor", "10 20 30")));
+
+        var baked = LightingExport.Edited(map, null, baked: true);
+        Assert.Equal(((255, 255, 255), 0d, 100000d), (baked.Ambient, baked.Brightness, baked.FogEnd));
+        // Off until asked for, and then with the map's own distances.
+        Assert.Equal(100, LightingExport.Edited(map, new LightingEdit(Fog: true), baked: true).FogEnd);
+        Assert.Contains(LightingExport.BakedMark, LightingExport.Script(baked).Source);
+        Assert.DoesNotContain(LightingExport.BakedMark, LightingExport.Script(map).Source);
+
+        var edited = LightingExport.Script(LightingExport.Edited(map, new LightingEdit(Ambient: "#102030", Exposure: 0.5, Fog: false), baked: true)).Source!;
+        Assert.Contains("l.Ambient = Color3.fromRGB(16, 32, 48)", edited);
+        Assert.Contains("l.OutdoorAmbient = Color3.fromRGB(255, 255, 255)", edited);
+        Assert.Contains("l.ExposureCompensation = 0.5", edited);
+        Assert.Contains("l.FogStart = 100000", edited);
+        Assert.Contains("l.FogEnd = 100000", edited);
+        Assert.Equal((10, 20, 30), LightingExport.Edited(map, new LightingEdit(FogColor: "junk"), baked: false).FogColor);
+    }
+
+    [Fact]
+    public void FogThatNeverTurnsSolidEndsFurtherAway() => Assert.Equal(10000,
+        Read(Entity(("classname", "env_fog_controller"), ("fogenable", "1"), ("fogend", "32000"), ("fogmaxdensity", ".2"))).FogEnd, 6);
+
+    [Fact]
     public void ScriptSetsLightingAndParentsItsChildren()
     {
         var script = LightingExport.Script(Read(Entity(("classname", "light_environment"), ("_light", "junk\"] os.exit() --"))));

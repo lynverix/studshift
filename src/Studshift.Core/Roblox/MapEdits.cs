@@ -15,7 +15,8 @@ public sealed record PartEdit(string? Name = null, double[]? Position = null, do
     double? Brightness = null, double? Range = null, string? Color = null,
     double? Rate = null, double? ParticleSize = null);
 
-public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double LightBrightness = 1, double LightRange = 1, double ParticleAmount = 1, double Punch = 1, bool Scenery = true, bool TerrainWater = false);
+public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double LightBrightness = 1, double LightRange = 1, double ParticleAmount = 1, double Punch = 1, bool Scenery = true, bool TerrainWater = false,
+    LightingEdit? Lighting = null);
 
 public static class MapEdits
 {
@@ -83,7 +84,7 @@ public static class MapEdits
         }
     }
 
-    private static (byte, byte, byte)? Rgb(string? hex) =>
+    internal static (byte, byte, byte)? Rgb(string? hex) =>
         hex is ['#', .. var digits] && digits.Length == 6 && int.TryParse(digits, System.Globalization.NumberStyles.HexNumber, null, out var n)
             ? ((byte)(n >> 16), (byte)(n >> 8), (byte)n) : null;
 

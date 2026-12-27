@@ -150,6 +150,7 @@ int Visuals(Arguments cli, string input)
     var ambient = baked ? bsp.ModelLight() : null;
     List<BspFace> distant = [];
     List<PropModel> distantModels = [];
+    var rooms = bsp.SkyRooms();
     var entities = bsp.Entities();
     List<BspFace> ropes = [.. RibbonExport.Ropes(entities, assets), .. RibbonExport.Spotlights(entities)];
     if (bsp.Scenery() is { } scenery)
@@ -161,7 +162,9 @@ int Visuals(Arguments cli, string input)
         props = [.. props.Where(p => !far.Contains(p))];
         distantModels = PropVisuals.Load([.. far], assets, unread, baked, ambient);
         distant = [.. distant.Concat(ropes.Where(IsFar)).Concat(distantModels.SelectMany(m => m.Placed()))
-            .SelectMany(f => bsp.OutsideMap(scenery, f with { Vertices = [.. f.Vertices.Select(scenery.Enlarge)] }))];
+            .Select(f => f with { Vertices = [.. f.Vertices.Select(scenery.Enlarge)] })];
+        // With sky rooms the game lowers the scenery under the room the camera is in. Without them it is cut around the map.
+        if (rooms is null) distant = [.. distant.SelectMany(f => bsp.OutsideMap(scenery, f))];
         ropes = [.. ropes.Where(f => !IsFar(f))];
     }
     var models = PropVisuals.Load(props, assets, unread, baked, ambient);
@@ -169,7 +172,6 @@ int Visuals(Arguments cli, string input)
     var unplaced = new List<string>();
     var decals = DecalExport.Faces(entities, faces, assets, unplaced);
     var sky = entities.FirstOrDefault(e => e.ClassName == "worldspawn")?.Get("skyname");
-    var rooms = bsp.SkyRooms();
     var report = VisualExport.Export(name, [.. faces, .. overlays, .. decals, .. ropes], displacements, assets, pakfile, transform, output,
         replace, cancel.Token, models, sky, baked, shadows, rooms, distant, detail, geometryOnly);
 
@@ -182,7 +184,7 @@ int Visuals(Arguments cli, string input)
     Console.WriteLine($"{overlays.Count} overlays, {decals.Count} decals, {report.Sky?.Count ?? 0} of 6 sky pictures");
     if (distant.Count > 0) Console.WriteLine($"3D skybox: {distant.Count} surfaces, {distantModels.Sum(m => m.Places.Count)} props");
     if (ropes.Count > 0) Console.WriteLine($"Ropes and light beams: {ropes.Count} surfaces");
-    if (rooms.Count > 0) Console.WriteLine($"{rooms.Count} separate sky rooms");
+    if (rooms is not null) Console.WriteLine($"{rooms.Count} separate sky rooms");
     unplaced.ForEach(m => Console.WriteLine($"Not applied: {m}"));
     Console.WriteLine("Nothing was uploaded.");
     Console.WriteLine(output.Root);
@@ -434,6 +436,7 @@ async Task<int> Convert(Arguments cli, string input)
     var edits = cli.Option("edits") is { } editFile
         ? JsonSerializer.Deserialize<Edits>(File.ReadAllText(editFile), new JsonSerializerOptions(JsonSerializerDefaults.Web))! : new Edits();
     if (cli.Flag("terrain-water")) edits = edits with { TerrainWater = true };
+    var baked = cli.Flag("baked-light");
     cli.End();
     if (spawnFile != null && !useNames) throw new UsageException("--spawns needs --strafesnet-names.");
     var overrides = spawnFile is null ? null : JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(spawnFile));
@@ -499,7 +502,8 @@ async Task<int> Convert(Arguments cli, string input)
         report = report with { Sources = sources };
         if (lighting)
         {
-            root.Children.Add(LightingExport.Script(sunAndSky = LightingExport.Read(map, new CoordinateTransform(scale)) with { Punch = edits.Punch }));
+            sunAndSky = LightingExport.Read(map, new CoordinateTransform(scale)) with { Punch = edits.Punch };
+            root.Children.Add(LightingExport.Script(LightingExport.Edited(sunAndSky, edits.Lighting, baked)));
             var (lights, lamps) = LightExport.Export(map, new CoordinateTransform(scale));
             if (lights != null) root.Children.Add(lights);
             var (emitters, effects) = ParticleExport.Export(map, new CoordinateTransform(scale), effectFiles.Find);
@@ -522,7 +526,7 @@ async Task<int> Convert(Arguments cli, string input)
             if (extension == ".rbxm")
             {
                 using var place = new MemoryStream();
-                RobloxBinaryWriter.WritePlace(place, root, sunAndSky);
+                RobloxBinaryWriter.WritePlace(place, root, sunAndSky is null ? null : LightingExport.Edited(sunAndSky, edits.Lighting, baked));
                 target.Write(target.FreeName($"{root.Name}{Suffix(label)}.rbxl"), place.ToArray());
                 RobloxBinaryWriter.Write(bytes, root);
             }

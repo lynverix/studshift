@@ -1,6 +1,6 @@
 # Status
 
-230 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
+238 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
 what is waiting on the user: "Start here" in HANDOFF.md.
 
 `upload` now checks pictures for QR codes and readable links and holds flagged ones back (can miss). The app unticks them instead. Names are also matched, whole words only, against better_profanity's list (`src/Studshift.Cli/badwords`, MIT).
@@ -13,14 +13,19 @@ only works signed in as the account that owns the uploaded models (see HANDOFF).
 The Studio script sets Lighting and saves `LightingScript` in the model, with CS:S lighting too. Not yet seen in
 Studio.
 
-Sky rooms: sealed areas with sky walls (surf_aircontrol's booster bonus) hide the rest of the map through a small
-client script. Confirmed by the user. 3D skyboxes (sky_camera) are enlarged around the map and cut away inside it; ropes, chains and spotlight beams are crossed strips. Seen in the app preview only.
+Sky rooms: each sealed part of a map (found from its visibility data) is shown alone through a small client script,
+which also lowers the 3D skybox under that part and switches off other rooms' smoke and fire. An older version was
+confirmed on surf_aircontrol; this one is not yet seen in Roblox. 3D skyboxes (sky_camera) are enlarged around the map,
+and cut away inside it only on maps without sky rooms; ropes, chains and spotlight beams are crossed strips.
 
 Props without baked light are lit from the map's ambient samples and lamps (`BspLight`). Water can become Roblox terrain through a script in the
 model. Both 2026-12-27, seen in the app preview only; the terrain itself has not been seen anywhere yet.
 
-## Open problem
-Bonuses 1 and 2 fixed in out/surf_nova14, not yet play tested. On 2026-12-22 the user confirmed the textured map looks good with the 180-degree
+## Play test of 2026-12-27
+Waiting on the user: check surf_me's sky walls and skybox ground in Roblox after a rebuild and upload.
+surf_me stage 2 spawn, a tinted surface and Bonus4Finish: fixed or explained (see HANDOFF), not yet confirmed.
+
+On 2026-12-22 the user confirmed the textured map looks good with the 180-degree
 turn in finish.lua. Not separately confirmed: full play test on surf_nova10, water, every
 see-through texture.
 
@@ -56,7 +61,7 @@ Later sections below are in the order they were built.
 - `finish.lua` sets mesh size as well as position.
 
 ## Known gaps
-- Terrain blends use the first texture; animation, scrolling, reflections and water are not reproduced.
+- Terrain blends use the first texture; animation, scrolling and reflections are not reproduced.
 - Many curved-ramp pieces are hollow 0.01 shells; stone and one rock model have no `.phy`.
 - No asset safety audit, sections or validation command; not tried on a second PC.
 - LZMA-compressed game lump entries are not read.
@@ -72,7 +77,7 @@ Work is committed in git. `out/` holds generated output.
 - Every part is editable, including ramps and walls. Each light has its own brightness, reach and colour.
 - Lights tab preview: 64 nearest lights, no shadows. It is an approximation, not Roblox rendering.
 - Unusual VMTs are listed with what Roblox gets instead. New: `$additive`, plain `$color`, `$color2`, Water without `%compilewater`.
-- Not reproduced: glow, texture blending, animation, scrolling, modulate, reflections, distortion.
+- Not reproduced (glow has since been added): texture blending, animation, scrolling, modulate, reflections, distortion.
 - The title font loads from Google Fonts and falls back to a Windows font offline.
 - 154 tests pass, 2 skipped. Checked in the browser on surf_aircontrol; edits and upload not exercised there.
 
@@ -108,4 +113,4 @@ Work is committed in git. `out/` holds generated output.
 - Water takes each material's own `$fogcolor`, brightened (factor matched by eye to one CS:S shot of surf_nova), and glows. Not specific to any map.
 - Preview has a bloom pass for glowing surfaces; the Studio script adds a BloomEffect.
 - Paleness: a ColorCorrectionEffect (contrast, saturation; "Color strength" slider) and lower environment diffuse/specular scales. Not yet seen in Studio.
-- Preview field of view is 90 as CS:S counts it. CS:S's cyan cast on walls is baked light, which is not reproduced.
+- Preview field of view is 90 as CS:S counts it. CS:S's cyan cast on walls is baked light, reproduced by the "CS:S lighting" option.

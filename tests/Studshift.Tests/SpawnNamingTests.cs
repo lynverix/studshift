@@ -23,7 +23,7 @@ public class SpawnNamingTests
         return entity;
     }
 
-    private void Brush(MapEntity entity, Vec3 at, double half) => _map.Brushes.Add(new MapBrush(_map.Brushes.Count + 1,
+    private void Brush(MapEntity? entity, Vec3 at, double half) => _map.Brushes.Add(new MapBrush(_map.Brushes.Count + 1,
         [.. new[] { new Vec3(1, 0, 0), new(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, -1) }
             .Select(n => new MapSide(new Plane(n, n.Dot(at) + half), ""))], 0, entity));
 
@@ -119,29 +119,87 @@ public class SpawnNamingTests
     [Theory]
     [InlineData(200, 1)]
     [InlineData(5000, 2)]
-    public void AZoneOfSeveralBrushesIsOnePartUnlessItWouldBeMostlyEmpty(double apart, int parts)
+    public void AStartOfSeveralBrushesIsOnePartUnlessItWouldBeMostlyEmpty(double apart, int parts)
     {
-        var zone = Zone("map_end", 0);
+        var zone = Zone("map_start", 0);
         Brush(zone, new Vec3(apart, 0, 0), 100);
 
         var (root, report) = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map));
         var made = root.Children.Single(c => c.Name == "Triggers").Children;
 
-        Assert.Equal(Enumerable.Repeat("MapFinish", parts), made.Select(p => p.Name));
-        Assert.Contains(report.Warnings, w => w.StartsWith("MapFinish") && w.Contains("2 "));
+        Assert.Equal(Enumerable.Repeat("MapStart", parts), made.Select(p => p.Name));
+        Assert.Contains(report.Warnings, w => w.StartsWith("MapStart") && w.Contains("2 "));
         if (parts == 1) Assert.Equal(25, made[0].Part!.Size.X, 6);
     }
 
     [Fact]
-    public void AZoneThatRingsATowerIsOnePart()
+    public void RestartingAtAStartLandsWhereItsSpawnDoes()
     {
-        var zone = Zone("map_end", 0);
+        Hub();
+        // The stage 1 zone is x 9900 to 10100 and its spawn, facing along x, is moved towards the front.
+        var at = ((List<MapEntity>)_map.Entities).FindIndex(e => e.Get("targetname") == "tele1");
+        _map.Entities[at] = new MapEntity([new("classname", "info_teleport_destination"), new("targetname", "tele1"), new("origin", "10060 0 0")]);
+
+        var root = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map)).Root;
+        var start = root.Children.Single(c => c.Name == "Triggers").Children.Single(c => c.Name == "MapStart").Part!;
+
+        Assert.Equal(10060 / 16.0, start.Position.X, 6);
+        // A thin slab standing where the floor would be, at the spawn's destination.
+        Assert.Equal(4, start.Position.Y, 6);
+        Assert.Equal(8, start.Corners().Max(c => c.Y) - start.Corners().Min(c => c.Y), 6);
+        // The front edge stays at 10100; the back one moves in.
+        Assert.Equal(10100 / 16.0, start.Corners().Max(c => c.X), 6);
+        Assert.Equal(10020 / 16.0, start.Corners().Min(c => c.X), 6);
+
+        // Over a floor below the spawn, the slab goes down onto it, under whatever hangs round the spawn.
+        Brush(null, new Vec3(10060, 0, -300), 100);
+        _map.Brushes[^1] = _map.Brushes[^1] with { Contents = 1 };
+        var lower = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map)).Root
+            .Children.Single(c => c.Name == "Triggers").Children.Single(c => c.Name == "MapStart").Part!;
+        Assert.Equal(-200 / 16.0 + 4, lower.Position.Y, 6);
+    }
+
+    [Fact]
+    public void AStartThatRingsATowerIsOnePart()
+    {
+        var zone = Zone("map_start", 0);
         foreach (var (x, y) in new[] { (200, 0), (400, 0), (600, 0), (800, 0), (0, 200), (0, 400), (0, 600), (0, 800), (800, 200), (800, 400), (800, 600), (800, 800), (200, 800), (400, 800), (600, 800) })
             Brush(zone, new Vec3(x, y, 0), 100);
 
         var (root, _) = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map));
 
         Assert.Equal(62.5, Assert.Single(root.Children.Single(c => c.Name == "Triggers").Children).Part!.Size.X, 6);
+    }
+
+    // A box round a finish that frames a pit would end the run in mid air above it. StrafesNET allows several finish parts.
+    [Theory]
+    [InlineData(200)]
+    [InlineData(5000)]
+    public void AFinishKeepsTheShapeOfItsBrushes(double apart)
+    {
+        var zone = Zone("map_end", 0);
+        Brush(zone, new Vec3(apart, 0, 0), 100);
+
+        var (root, _) = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map));
+        var made = root.Children.Single(c => c.Name == "Triggers").Children;
+
+        Assert.Equal(["MapFinish", "MapFinish"], made.Select(p => p.Name));
+        Assert.All(made, p => Assert.Equal(12.5, p.Part!.Size.X, 6));
+    }
+
+    [Fact]
+    public void ASlantedFinishIsNotBoxed()
+    {
+        var zone = Zone("map_end", 0);
+        _map.Brushes.Clear();
+        var slant = new Vec3(1, 0, 1).Normalized();
+        _map.Brushes.Add(new MapBrush(1,
+            [.. new[] { new Vec3(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, -1), slant }
+                .Select(n => new MapSide(new Plane(n, n == slant ? 0 : 100), ""))], 0, zone));
+
+        var (_, report) = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map));
+
+        Assert.True(report.MaxProtrusionStuds < 0.02);
     }
 
     // CS:GO maps such as surf_ameliorate name stages "mapZoneStage2" and share the main course with a bonus.
