@@ -6,18 +6,26 @@ namespace Studshift.Tests;
 
 public class AppTests
 {
+    [Fact]
+    public void NewlyFlaggedPicturesAreUntickedAndReTickedOnesStay() =>
+        Assert.Equal(["mine", "new"], App.Untick(["mine"], ["reticked", "new"], ["reticked"]));
+
     [Theory]
     [InlineData("textures/kappa/nova_credits.png", true)]
     [InlineData("textures/kappa/peposleep.alpha.png", true)]
     [InlineData("textures/lab/greymetal_labwall_02.png", false)]
+    [InlineData("textures/x/nsfw_poster.png", true)]
+    [InlineData("textures/x/big_a55.png", true)]
+    [InlineData("textures/x/wank2.png", true)]
+    [InlineData("textures/glass/cockpit_assembly.png", false)]
     public void PicturesLikelyToCarryLinksStartUnticked(string file, bool flagged) => Assert.Equal(flagged, App.Flagged(file));
 
     [Fact]
     public void CoverageNamesWhatIsNotPorted()
     {
         static MapEntity Entity(string name) => new([new("classname", name)]);
-        var lines = Coverage.Entities([Entity("env_fire"), Entity("env_fire"), Entity("light"), Entity("func_door")]);
-        Assert.Equal(["2 x env_fire: fire is approximated", "1 x func_door: doors do not move"], lines);
+        var lines = Coverage.Entities([Entity("env_fire"), Entity("env_fire"), Entity("light"), Entity("func_door"), Entity("func_fish_pool")]);
+        Assert.Equal(["2 x env_fire: fire is approximated", "1 x func_door: doors do not move", "1 x func_fish_pool: not supported, so it is left out"], lines);
     }
 
     [Fact]

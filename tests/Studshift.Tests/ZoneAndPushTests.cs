@@ -46,6 +46,35 @@ public class ZoneAndPushTests
         Assert.Contains(naming.Warnings, w => w.StartsWith("Bonus1Start"));
     }
 
+    [Theory]
+    [InlineData(300, "Bonus1Start", "Bonus1Finish")]
+    [InlineData(9000, null, null)]
+    public void ACourseNothingLeadsToIsTakenForABonus(double end, string? start, string? finish)
+    {
+        var map = new MapModel { Name = "m" };
+        map.Entities.Add(Entity(("classname", "info_teleport_destination"), ("targetname", "course"), ("origin", "0 0 0")));
+        MapEntity Box(int id, Vec3 at, double half, params (string, string)[] properties)
+        {
+            var entity = Entity(properties);
+            map.Entities.Add(entity);
+            map.Brushes.Add(new MapBrush(id, [.. new[] { new Vec3(1, 0, 0), new(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, -1) }
+                .Select(n => Side(n, n.Dot(at) + half))], 0, entity));
+            return entity;
+        }
+        var first = Box(1, default, 50, ("classname", "trigger_multiple"));
+        Box(2, new Vec3(0, 0, -2000), 1000, ("classname", "trigger_teleport"), ("target", "course"));
+        var last = Box(3, new Vec3(end, 0, 0), 50, ("classname", "trigger_teleport"), ("target", "course"));
+
+        var naming = StrafesNetNaming.Plan(map);
+
+        Assert.Equal(start, naming.Zone(first));
+        Assert.Equal(finish, naming.Zone(last));
+        Assert.Equal(finish is null, naming.TriggerName(last) != null);
+    }
+
+    private static MapSide Side(Vec3 normal, double distance) =>
+        Vmf.Parse(Fixtures.CubeVmf(), "cube").Brushes[0].Sides[0] with { Plane = new Plane(normal, distance) };
+
     [Fact]
     public void TimerTriggersWinOverTriggerNames()
     {

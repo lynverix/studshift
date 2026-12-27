@@ -34,6 +34,8 @@
   aside { overflow:auto; padding:12px; min-height:0; }
   #side { border-right:1px solid var(--line); }
   #card { border-left:1px solid var(--line); padding:16px; }
+  #tags { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+  #tags button { position:absolute; left:0; top:0; height:auto; min-height:0; padding:2px 7px; font-size:12px; white-space:nowrap; pointer-events:auto; background:var(--bar); }
   .viewport { position:relative; min-width:0; min-height:0; background:var(--view); }
   canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; display:block; }
   #viewing { position:absolute; left:10px; bottom:8px; margin:0; padding:2px 8px; border-radius:6px; background:var(--bar); color:var(--muted); pointer-events:none; }
@@ -94,7 +96,7 @@
   <input type="file" id="file" accept=".bsp" hidden>
   <button id="open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M12 18v-6M9 15h6"/></svg>Open .bsp</button>
   <span class="pill" id="fileName">No map open</span>
-  <select id="scale" aria-label="Scale"><option value="fit">Scale 1/14.25</option><option value="1/16">Scale 1/16</option></select>
+  <select id="scale" aria-label="Scale"><option value="1/16">Scale 1/16</option><option value="fit">Scale 1/14.25</option><option value="1/13.63">Scale 1/13.63</option><option value="1/12">Scale 1/12</option></select>
   <button id="build"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Rebuild</button>
   <button id="folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open folder</button>
   <button class="main" id="save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 3v6h8M7 21v-8h10v8"/></svg>Save and rebuild</button>
@@ -109,9 +111,17 @@
     <div id="stage">
       <aside id="side">
         <section data-for="map">
+          <div id="baking">
+            <p><label title="Colours the map with its own CS:S lightmaps. Many more triangles, and the models upload again."><input type="checkbox" id="baked" checked> CS:S lighting</label></p>
+            <p><label title="Right is darker. The preview changes at once; Studio needs a rebuild and upload.">Shadows <input type="range" id="shadows" min="0.4" max="1.8" step="0.1" value="1"></label></p>
+            <p><label title="Right is smoother, with more triangles. The preview follows a few seconds after you let go; Studio needs a rebuild and upload.">Lighting detail <output id="detailOut"></output><input type="range" id="detail" min="1" max="5" step="1" value="2"></label></p>
+            <p class="muted" id="triangles" role="status"></p>
+          </div>
           <p>Color strength <output id="punchOut"></output><input type="range" id="punch" min="0" max="2" step="0.1" aria-label="Contrast and color"></p>
           <p>Particle amount <output id="amountOut"></output><input type="range" id="amount" min="0" max="3" step="0.1" aria-label="Amount of all particles"></p>
           <p><label><input type="checkbox" id="showParticles" checked>show particles</label></p>
+          <p><label title="A line from every teleport to the spawn it sends players to."><input type="checkbox" id="showLinks">show where teleports lead</label></p>
+          <p id="sceneryRow"><label title="The big scenery around the map (Source's 3D skybox). Unticked, it is not uploaded or placed. Save, then upload or rebuild."><input type="checkbox" id="scenery">background scenery (3D skybox)</label></p>
           <button class="item whole">Show whole map</button><div id="parts"></div></section>
         <section data-for="models"><button class="item whole">Show whole map</button><div id="models"></div></section>
         <section data-for="lights">
@@ -125,6 +135,7 @@
       </aside>
       <div class="viewport">
         <canvas id="view" aria-label="3D preview. Drag with the left or middle button to turn, scroll to zoom."></canvas>
+        <div id="tags"></div>
         <p id="viewing"></p>
       </div>
       <aside id="card">
@@ -134,7 +145,7 @@
       </aside>
     </div>
     <section class="page" data-for="textures">
-      <p class="muted">red = sketchy name, unticked for you. names can't tell you what's in a picture, so check the rest for qr codes, links, slurs, nudity and real people. type under one to rename it</p>
+      <p class="muted">red = sketchy name, or a link or qr code was read in it. unticked for you; tick it to upload it anyway. the check can miss, so look through the rest for qr codes, links, slurs, nudity and real people. type under one to rename it</p>
       <p><label><input type="checkbox" id="checked"> i checked every ticked picture</label></p>
       <details class="unticked"></details>
       <details id="materials"></details>
@@ -143,6 +154,10 @@
     <section class="page" data-for="export">
       <p id="review" class="muted">tick "i checked every ticked picture" in textures and vmts first</p>
       <details class="unticked"></details>
+      <p class="muted">changed something after building? you never need to re-pick the .bsp.<br>
+        1. rebuild (or save and rebuild). scale, cs:s lighting, shadows, lighting detail and part edits only apply after this<br>
+        2. upload. only new things are sent. changing scale, cs:s lighting, shadows or lighting detail sends the models again<br>
+        3. open in studio and run the script. a place you already opened does not update by itself</p>
       <p><button class="main" id="upload">Upload</button> <button id="place">Open in Studio</button> <button id="script" disabled>Copy Studio script</button> <button id="openuse">Make Open Use</button></p>
       <p><label><input type="checkbox" id="auto"> run the studio script for me</label></p>
       <p class="muted">ticked: adds a small studio plugin. upload, open in studio, wait, save the place, then make open use. restart studio if it was already open. using an alt's key? sign studio into the alt first.</p>
@@ -168,8 +183,12 @@ async function call(path, body, post = true) {
 }
 const say = t => $('latest').textContent = t;
 const act = (path, body) => call(path, body).then(render).catch(e => say('error: ' + e.message));
-const file = p => `/file?p=${encodeURIComponent(p)}&t=${token}&v=${state.version}`;
-const scaleValue = () => encodeURIComponent($('scale').value);
+let swaps = 0;
+const file = p => `/file?p=${encodeURIComponent(p)}&t=${token}&v=${state.version}.${swaps}`;
+const scaleValue = () => encodeURIComponent($('scale').value) + ($('baked').checked ? '&baked=1&shadows=' + $('shadows').value + '&detail=' + $('detail').value : '');
+// A new preview is made by the program, one at a time. wanted: asked for; making: under way.
+let wanted = false, making = false, previewed = '', builtShadows = 1;
+const askPreview = () => { wanted = true; weigh(); render(state); };
 
 async function render(s) {
   state = s;
@@ -192,8 +211,17 @@ async function render(s) {
   $('work').hidden = !s.built;
   $('empty').hidden = s.built;
   const key = s.built ? s.map + s.version : '';
+  if (making && !s.busy && key === loaded) {
+    making = false;
+    if (s.preview !== previewed) { previewed = s.preview; await load3d(true); }
+    weigh();
+  }
+  if (wanted && !s.busy && key && key === loaded) {
+    wanted = false; making = true;
+    act('/preview?scale=' + scaleValue());
+  }
   if (key && key !== loaded && !s.busy) {
-    loaded = key;
+    loaded = key; wanted = making = false; previewed = s.preview;
     data = await call('/data', undefined, false);
     if (data.pictures) fill();
   }
@@ -202,6 +230,11 @@ async function render(s) {
 // ---- lists and editing
 function fill() {
   data.edits.parts ||= {};
+  $('baked').checked = data.baked;
+  $('scale').value = data.scale;
+  $('scenery').checked = data.edits.scenery !== false;
+  $('shadows').value = builtShadows = data.shadows || 1;
+  $('detail').value = data.detail || 2; weigh();
   skip.clear();
   (data.skip ?? data.pictures.filter(p => p.flagged).map(p => p.file)).forEach(f => skip.add(f));
   $('checked').checked = false;
@@ -218,6 +251,25 @@ function fill() {
   listUnticked();
   load3d();
 }
+
+// Unticked scenery is hidden here and left out of the upload.
+const hidden = m => m.name.startsWith('sky3d_') && !$('scenery').checked;
+$('scenery').onchange = () => { data.edits.scenery = $('scenery').checked; weigh(); };
+
+const steps = ['blocky', 'normal', 'smooth', 'smoother', 'smoothest'];
+// Counts every copy of a prop, as the graphics card has to. The limits are rough guesses.
+function weigh() {
+  const on = $('baked').checked, total = meshes.reduce((sum, m) => sum + (hidden(m) ? 0 : m.count / 3 * m.at.length), 0);
+  $('sceneryRow').hidden = !meshes.some(m => m.name.startsWith('sky3d_'));
+  $('shadows').disabled = $('detail').disabled = !on;
+  $('detailOut').textContent = steps[$('detail').value - 1];
+  $('triangles').textContent = wanted || making ? 'updating the preview...' : !total ? '' : Math.round(total / 1000).toLocaleString() + 'k triangles'
+    + (total > 1e6 ? '. WARNING: this will be very laggy' : total > 5e5 ? '. may lag on weaker computers' : '');
+}
+$('detail').oninput = () => $('detailOut').textContent = steps[$('detail').value - 1];
+$('detail').onchange = askPreview;
+// A map built with the light shows either way at once. One built without it has to be made first.
+$('baked').onchange = () => { stale = true; $('baked').checked && meshes.length && !meshes.some(m => m.baked) ? askPreview() : weigh(); };
 
 // Everything that will be left out of the next upload, so it can be seen in one place.
 function listUnticked() {
@@ -237,9 +289,43 @@ function picture(p) {
     el('a', { href: file(p.file), target: '_blank' }, image),
     el('input', { value: data.names[p.file] || '', placeholder: name.split('/').pop().replace('.png', ''), ariaLabel: 'Roblox name for ' + name,
       onchange: e => rename(p.file, e.target.value) }),
-    el('label', {}, box, ' ' + name));
+    el('label', {}, box, ' ' + name),
+    el('p', {}, el('button', { textContent: p.replaced ? 'Replace again' : 'Replace', onclick: () => choosePicture(p, figure) }),
+      ...(p.replaced ? [' ', el('button', { textContent: 'Use the original', onclick: () => swap(p, figure, '') })] : [])));
   box.onchange = () => { box.checked ? skip.delete(p.file) : skip.add(p.file); figure.classList.toggle('off', !box.checked); listUnticked(); };
   return figure;
+}
+
+// Another picture instead of the map's own. It is made a PNG of at most 1024 pixels first, as Roblox needs.
+function choosePicture(p, figure) {
+  const input = el('input', { type: 'file', accept: 'image/*' });
+  input.onchange = async () => {
+    try {
+      const chosen = input.files[0];
+      if (!chosen) return;
+      const image = await createImageBitmap(chosen), shrink = Math.min(1, 1024 / Math.max(image.width, image.height));
+      if (chosen.type === 'image/png' && shrink === 1) return swap(p, figure, chosen);
+      const c = el('canvas', { width: Math.max(1, Math.round(image.width * shrink)), height: Math.max(1, Math.round(image.height * shrink)) });
+      c.getContext('2d').drawImage(image, 0, 0, c.width, c.height);
+      c.toBlob(png => swap(p, figure, png), 'image/png');
+    } catch { say('error: that file is not a picture'); }
+  };
+  input.click();
+}
+
+async function swap(p, figure, png) {
+  try {
+    say('checking the picture...');
+    const fresh = await call('/replace?p=' + encodeURIComponent(p.file), png || new Blob([]));
+    const now = fresh.pictures.find(x => x.file === p.file);
+    if (now.flagged && !p.flagged) skip.add(p.file);
+    data.pictures[data.pictures.indexOf(p)] = now;
+    swaps++;
+    figure.replaceWith(picture(now));
+    listUnticked();
+    load3d();
+    say(now.flagged && !p.flagged ? 'that picture looks risky, so it is unticked. look at it before ticking it' : 'picture changed. upload again to send it to roblox');
+  } catch (e) { say('error: ' + e.message); }
 }
 
 const rename = (key, value) => value.trim() ? data.names[key] = value.trim() : delete data.names[key];
@@ -255,13 +341,94 @@ function folders(box, groups, make) {
     return folder;
   }));
 }
+// ---- spawns, and the teleports that lead to them. Worked out from the names, as StrafesNET does, so edits count.
+let links = [], spawnTags = [], chosen = null, lines = null;
+const buttonOf = new Map();
+const nameOf = p => data.edits.parts[p.key]?.name || p.name;
+const placeOf = p => data.edits.parts[p.key]?.position || p.position;
+const isSpawn = p => /^Spawn\d+$/.test(nameOf(p));
+const title = p => p.particles ? p.particles.style : nameOf(p) + (isSpawn(p) && (p.place || p.source) ? ' - ' + [p.place, p.source && `"${p.source}"`].filter(Boolean).join(', ') : '');
+function fillLinks() {
+  const spawns = data.parts.filter(isSpawn), groups = new Map();
+  for (const p of data.parts) {
+    const to = /^(?:Force)?(?:Trigger|Teleport)(\d+)$/.exec(nameOf(p))?.[1];
+    if (to === undefined) continue;
+    const key = to + ':' + (p.group ?? p.key);
+    groups.has(key) ? groups.get(key).parts.push(p) : groups.set(key, { to, parts: [p] });
+  }
+  links = [...groups.values()].map(g => ({ ...g, spawn: spawns.find(s => nameOf(s) === 'Spawn' + g.to),
+    at: [0, 1, 2].map(i => g.parts.reduce((sum, p) => sum + placeOf(p)[i], 0) / g.parts.length) }));
+  spawnTags = spawns.map(p => ({ p, tag: el('button', { textContent: nameOf(p) + (p.place ? ' - ' + p.place : ''), onclick: () => choose(p) }) }));
+  $('tags').replaceChildren(...spawnTags.map(s => s.tag));
+}
+// A part whose folder is still closed has no button in the list yet.
+const choose = part => pickPart(part, buttonOf.get(part) || el('button'));
+
+function linkFields(part) {
+  const spawn = isSpawn(part);
+  chosen = links.filter(l => spawn ? l.spawn === part : l.parts.includes(part));
+  if (spawn) return [el('h2', { textContent: `Teleports that lead here (${chosen.length})` }), ...chosen.map(l => el('button', { className: 'item',
+    textContent: `${nameOf(l.parts[0])}, ${l.parts.length} part${l.parts.length > 1 ? 's' : ''}`, onclick: () => choose(l.parts[0]) }))];
+  return chosen.flatMap(l => [el('h2', { textContent: 'Leads to' }), l.spawn ? el('button', { className: 'item', textContent: title(l.spawn), onclick: () => choose(l.spawn) })
+    : el('p', { className: 'flag', textContent: `Spawn${l.to} does not exist, so this goes nowhere` })]);
+}
+
+// Beams as lines in their own colours; in Roblox they are thin glowing parts.
+let beams = null;
+function drawBeams() {
+  if (only || tab !== 'map') return;
+  const parts = data.parts.filter(p => p.beam);
+  if (!parts.length) return;
+  beams ||= { vao: gl.createVertexArray(), buffer: gl.createBuffer(), white: texture(null) };
+  gl.enable(gl.DEPTH_TEST);
+  gl.bindVertexArray(beams.vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, beams.buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(parts.flatMap(p => [...p.corners[0].map((v, i) => (v + p.corners[6][i]) / 2), ...p.corners[1].map((v, i) => (v + p.corners[7][i]) / 2)])), gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, beams.white);
+  gl.uniformMatrix4fv(uniform.model, false, identity);
+  gl.uniform1f(uniform.cut, 0);
+  parts.forEach((p, i) => { gl.uniform4f(uniform.tint, ...p.beam.map(v => v / 200), 1); gl.drawArrays(gl.LINES, i * 2, 2); });
+}
+
+function drawLinks(matrix, w, h) {
+  const on = tab === 'map' && !only;
+  for (const { p, tag } of spawnTags) {
+    const at = placeOf(p), c = k => matrix[k] * at[0] + matrix[4 + k] * at[1] + matrix[8 + k] * at[2] + matrix[12 + k], deep = c(3);
+    tag.hidden = !on || deep <= 0 || Math.abs(c(0)) > deep || Math.abs(c(1)) > deep;
+    if (!tag.hidden) tag.style.transform = `translate(${(c(0) / deep + 1) / 2 * w}px, ${(1 - c(1) / deep) / 2 * h}px) translate(-50%, -130%)`;
+  }
+  const shown = !on ? [] : ($('showLinks').checked ? links : chosen || []).filter(l => l.spawn);
+  if (!shown.length) return;
+  lines ||= { vao: gl.createVertexArray(), buffer: gl.createBuffer(), white: texture(null) };
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindVertexArray(lines.vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, lines.buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...shown.flatMap(l => [...l.at, ...placeOf(l.spawn)]), ...shown.flatMap(l => l.at)]), gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, lines.white);
+  gl.uniformMatrix4fv(uniform.model, false, identity);
+  gl.uniform4f(uniform.tint, .5, 1.5, 1, 1);
+  gl.uniform1f(uniform.cut, 0);
+  gl.drawArrays(gl.LINES, 0, shown.length * 2);
+  gl.drawArrays(gl.POINTS, shown.length * 2, shown.length);
+}
+
 const kinds = [['Start and finish', /^(Map|Bonus\d+)(Start|Finish)/], ['Spawns', /^Spawn/], ['Boosters', /^Booster/],
-  ['Accelerators and launchers', /^(Accelerator|SetVelocity)/], ['Teleports', /^Teleport/], ['Triggers', /Trigger/], ['Platforms', /^Platform/], ['Ramps, walls and other parts', /./], ['Particles', /(?!)/]];
+  ['Accelerators and launchers', /^(Accelerator|SetVelocity)/], ['Teleports', /^Teleport/], ['Triggers', /Trigger/], ['Platforms', /^Platform/], ['Beams', /^Beam$/], ['Ramps, walls and other parts', /./], ['Particles', /(?!)/]];
 
 function fillParts() {
   const groups = kinds.map(([title]) => [title, []]);
   for (const p of data.parts) if (!p.light) groups[p.particles ? kinds.length - 1 : kinds.findIndex(k => k[1].test(p.name))][1].push(p);
-  folders($('parts'), groups, p => el('button', { className: 'item', textContent: data.edits.parts[p.key]?.name || (p.particles ? p.particles.style : p.name), onclick: e => pickPart(p, e.target) }));
+  buttonOf.clear(); chosen = null;
+  folders($('parts'), groups, p => {
+    const button = el('button', { className: 'item', textContent: title(p), onclick: () => pickPart(p, button) });
+    buttonOf.set(p, button);
+    return button;
+  });
+  fillLinks();
 }
 
 function fillModels() {
@@ -277,7 +444,7 @@ function fillMaterials() {
       el('pre', { textContent: m.text || 'no file' }))));
 }
 
-let stale = true, skyColours = {};
+let sceneryReach = 0, stale = true, skyColours = {};
 $('sun').onchange = () => stale = true;
 
 // Ambient, sky and sun as the model's LightingScript sets them in Roblox.
@@ -355,8 +522,9 @@ function pickPart(part, button) {
   press(button);
   const edit = data.edits.parts[part.key] ||= {};
   const box = $('fields');
+  chosen = null;
   if (part.particles) return pickSpray(part, button, edit, box);
-  const text = el('input', { value: edit.name || part.name, onchange: e => { edit.name = e.target.value; button.textContent = e.target.value; } });
+  const text = el('input', { value: edit.name || part.name, onchange: e => { edit.name = e.target.value; button.textContent = title(part); fillLinks(); pickPart(part, button); } });
   const vector = (label, field, initial) => {
     const value = [...(edit[field] || initial)];
     return el('div', { className: 'vector' }, el('div', { textContent: label }), ...value.map((v, i) => el('label', {}, el('span', { textContent: 'XYZ'[i] }),
@@ -366,7 +534,7 @@ function pickPart(part, button) {
   box.replaceChildren(el('h2', { textContent: 'Part' }), el('label', {}, 'Name', text), vector('Velocity', 'velocity', part.velocity || [0, 0, 0]), vector('Size', 'size', part.size),
     vector('Position', 'position', part.position), el('label', {}, 'Collides', collide),
     el('p', { className: 'muted', textContent: 'studs/sec, y is up. default: ' + (part.velocity ? part.velocity.map(v => v.toFixed(1)).join(', ') : 'none') }),
-    el('button', { textContent: 'Reset to default', onclick: () => { delete data.edits.parts[part.key]; button.textContent = part.name; pickPart(part, button); } }));
+    el('button', { textContent: 'Reset to default', onclick: () => { delete data.edits.parts[part.key]; button.textContent = title(part); fillLinks(); pickPart(part, button); } }), ...linkFields(part));
   highlight(part.corners);
   $('viewing').textContent = 'Flashing: ' + button.textContent;
 }
@@ -421,6 +589,7 @@ function setTab(name) {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
   document.querySelectorAll('[data-for]').forEach(s => s.hidden = s.dataset.for !== name);
   $('stage').hidden = name === 'textures' || name === 'export';
+  if (name === 'map' || name === 'lights') document.querySelector(`section[data-for="${name}"]`).prepend($('baking'));
   $('save').hidden = false;
   if (meshes.length) show(null);
 }
@@ -433,19 +602,20 @@ let meshes = [], only = null, centre = [0, 0, 0], radius = 100, frame = [centre,
 const program = gl.createProgram();
 for (const [type, source] of [
   [gl.VERTEX_SHADER, `#version 300 es
-    layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; uniform mat4 view, model; out vec2 t; out float shade; out vec3 w, normal;
-    void main(){ t=uv; shade=.65+.35*abs(dot(normalize(mat3(model)*n+vec3(1e-6)),normalize(vec3(.4,1.,.25)))); w=(model*vec4(p,1.)).xyz; normal=mat3(model)*n; gl_PointSize=7.; gl_Position=view*model*vec4(p,1.); }`],
+    layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; layout(location=3) in vec3 colour; out vec3 vc; uniform mat4 view, model; out vec2 t; out float shade; out vec3 w, normal;
+    void main(){ t=uv; vc=colour; shade=.65+.35*abs(dot(normalize(mat3(model)*n+vec3(1e-6)),normalize(vec3(.4,1.,.25)))); w=(model*vec4(p,1.)).xyz; normal=mat3(model)*n; gl_PointSize=7.; gl_Position=view*model*vec4(p,1.); }`],
   [gl.FRAGMENT_SHADER, `#version 300 es
-    precision highp float; in vec2 t; in float shade; in vec3 w, normal; uniform sampler2D image; uniform vec4 tint; uniform float cut; uniform int count; uniform vec4 lampAt[64]; uniform vec3 lampColour[64]; uniform vec4 lampAim[64]; uniform vec3 ambient, skyUp, skyDown, sunColour, sunAt; uniform int glow; out vec4 o;
+    precision highp float; in vec2 t; in float shade; in vec3 w, normal; uniform sampler2D image; uniform vec4 tint; uniform float cut; uniform int count; uniform vec4 lampAt[64]; uniform vec3 lampColour[64]; uniform vec4 lampAim[64]; uniform vec3 ambient, skyUp, skyDown, sunColour, sunAt; uniform int glow; uniform float baked; in vec3 vc; out vec4 o;
     void main(){ vec4 c=texture(image,t); if(cut>0.&&c.a<cut) discard; vec3 n=normalize(normal+vec3(1e-6)); if(!gl_FrontFacing) n=-n;
       vec3 light=ambient+mix(skyDown,skyUp,n.y*.5+.5)+sunColour*max(dot(n,sunAt),0.);
       for(int i=0;i<count;i++){ vec3 d=lampAt[i].xyz-w; float far=length(d), q=far/max(lampAt[i].w,.001), f=clamp(1.-q*q,0.,1.); if(dot(-d/max(far,.001),lampAim[i].xyz)<lampAim[i].w) continue; light+=lampColour[i]*f*max(dot(n,d/max(far,.001)),0.); }
-      vec3 base=c.rgb*tint.rgb; o=vec4(glow==1?base*1.05:count<0?base*shade:pow(pow(base,vec3(2.2))*light,vec3(1./2.2)), tint.a*(cut>0.?c.a:1.)); }`]]) {
+      vec3 base=c.rgb*tint.rgb; o=vec4(glow==1?base*1.05:count<0?base*shade:pow(pow(base,vec3(2.2))*light,vec3(1./2.2)), tint.a*(cut>0.?c.a:1.));
+      if(baked>0.&&glow!=1) o.rgb=base*pow(vc,vec3(baked)); }`]]) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader);
 }
 gl.linkProgram(program); gl.useProgram(program);
-const uniform = Object.fromEntries(['view', 'model', 'tint', 'cut', 'count', 'lampAt', 'lampColour', 'lampAim', 'ambient', 'skyUp', 'skyDown', 'sunColour', 'sunAt', 'glow'].map(n => [n, gl.getUniformLocation(program, n)]));
+const uniform = Object.fromEntries(['view', 'model', 'tint', 'cut', 'count', 'lampAt', 'lampColour', 'lampAim', 'ambient', 'skyUp', 'skyDown', 'sunColour', 'sunAt', 'glow', 'baked'].map(n => [n, gl.getUniformLocation(program, n)]));
 // lens: 90 degrees across a 4:3 screen, as CS:S counts it. reach keeps the map the same size on screen.
 const lens = 4 / 3, reach = 1.65;
 const identity = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
@@ -543,7 +713,7 @@ function drawBloom(w, h) {
   // Everything solid is drawn, black unless it glows, so walls hide the glow behind them.
   for (const m of meshes) {
     const lit = glowing.has(m.name);
-    if (!lit && m.colour[3] < 1) continue;
+    if (!lit && m.colour[3] < 1 || hidden(m)) continue;
     m.two ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE);
     gl.bindVertexArray(m.vao);
     gl.bindTexture(gl.TEXTURE_2D, m.texture);
@@ -596,31 +766,47 @@ function texture(url) {
   return t;
 }
 
-async function load3d() {
+async function load3d(preview = false) {
+  const file = p => `/file?p=${encodeURIComponent(p)}&t=${token}&v=${state.version}.${swaps}` + (preview && !p.endsWith('.png') ? '&from=preview&n=' + previewed : '');
   const mine = ++generation, name = state.map;
-  meshes = []; only = null; marks = null; zoom = 1; focus = 0;
+  if (!preview) { only = null; marks = null; zoom = 1; focus = 0; }
   const gltf = await (await fetch(file(name + '.gltf'))).json();
   const bin = await (await fetch(file(name + '.bin'))).arrayBuffer();
+  const report = preview && await (await fetch(file('visuals.json'))).json();
   if (mine !== generation) return;
+  if (preview) { glowing = new Set(report.Meshes.filter(m => m.Glow).map(m => m.Name)); builtShadows = 1; only = null; stale = true; }
   const view = i => { const a = gltf.accessors[i], v = gltf.bufferViews[a.bufferView]; return [new Uint8Array(bin, v.byteOffset || 0, v.byteLength), a]; };
   const white = texture(null), images = (gltf.images || []).map(i => texture(file(decodeURIComponent(i.uri))));
   const low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9];
+  let reachOut = 0;
+  const old = meshes;
   meshes = gltf.meshes.map((m, index) => {
-    const primitive = m.primitives[0], vao = gl.createVertexArray();
+    const primitive = m.primitives[0], vao = gl.createVertexArray(), buffers = [];
+    const buffer = () => buffers[buffers.push(gl.createBuffer()) - 1];
     gl.bindVertexArray(vao);
     ['POSITION', 'NORMAL', 'TEXCOORD_0'].forEach((key, i) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer());
       gl.bufferData(gl.ARRAY_BUFFER, view(primitive.attributes[key])[0], gl.STATIC_DRAW);
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i, i === 2 ? 2 : 3, gl.FLOAT, false, 0, 0);
     });
+    const baked = primitive.attributes.COLOR_0 !== undefined;
+    if (baked) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer());
+      gl.bufferData(gl.ARRAY_BUFFER, view(primitive.attributes.COLOR_0)[0], gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 0, 0);
+    }
     const [indices, a] = view(primitive.indices);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer());
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
     const material = gltf.materials[primitive.material], pbr = material.pbrMetallicRoughness;
     const at = gltf.nodes.filter(n => n.mesh === index).map(n => n.matrix || identity);
     const box = gltf.accessors[primitive.attributes.POSITION];
-    for (const x of at) for (const corner of [box.min, box.max]) for (let i = 0; i < 3; i++) {
+    // The 3D skybox reaches far beyond the map, so it does not decide what the camera frames.
+    const distant = m.name.startsWith('sky3d_');
+    if (distant) for (const v of [...box.min, ...box.max]) reachOut = Math.max(reachOut, Math.abs(v) * 2);
+    else for (const x of at) for (const corner of [box.min, box.max]) for (let i = 0; i < 3; i++) {
       const v = x[i] * corner[0] + x[4 + i] * corner[1] + x[8 + i] * corner[2] + x[12 + i];
       low[i] = Math.min(low[i], v); high[i] = Math.max(high[i], v);
     }
@@ -635,12 +821,18 @@ async function load3d() {
       }
       return [low, high];
     });
-    return { name: m.name, vao, count: a.count, at, bounds, box, colour, two: material.doubleSided,
+    return { name: m.name, baked, vao, buffers, count: a.count, at, bounds, box, colour, two: material.doubleSided,
       texture: pbr.baseColorTexture ? images[pbr.baseColorTexture.index] : white,
       cut: material.alphaMode === 'MASK' ? .5 : material.alphaMode === 'BLEND' ? .02 : 0 };
   });
   centre = low.map((v, i) => (v + high[i]) / 2);
   radius = Math.max(...high.map((v, i) => v - low[i])) / 2;
+  // Without this every preview would keep its hundreds of megabytes on the graphics card.
+  for (const m of old) { gl.deleteVertexArray(m.vao); m.buffers.forEach(b => gl.deleteBuffer(b)); gl.deleteTexture(m.texture); }
+  sceneryReach = reachOut;
+  stale = true;
+  weigh();
+  if (preview) return;
   frame = [[...centre], radius]; moved = false;
   $('viewing').textContent = 'WASD to move, Q and E down and up, drag to turn, right drag to look, scroll to zoom.';
 }
@@ -680,7 +872,7 @@ function draw() {
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   fly();
   if (!moved && !drag && !canvas.matches(':hover') && !matchMedia('(prefers-reduced-motion: reduce)').matches) yaw += .002;
-  const [target, size] = frame, distance = size * reach * zoom, near = focus ? Math.max(distance - focus * 1.5, distance * .05) : Math.max(distance / 500, .05), far = distance + radius * 8;
+  const [target, size] = frame, distance = size * reach * zoom, near = focus ? Math.max(distance - focus * 1.5, distance * .05) : Math.max(distance / 500, .05), far = distance + Math.max(radius * 8, sceneryReach * 2);
   const back = [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
   const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
   const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
@@ -706,10 +898,12 @@ function draw() {
     markers ||= { vao: gl.createVertexArray(), buffer: gl.createBuffer(), white: texture(null) };
   }
   gl.uniform1i(uniform.count, -1);
+  gl.uniform1f(uniform.baked, 0);
   for (const solid of [true, false]) {
     solid ? gl.disable(gl.BLEND) : gl.enable(gl.BLEND);
     for (const m of meshes) {
-      if (only && m.name !== only || (m.colour[3] >= 1) !== solid) continue;
+      if (only ? m.name !== only : hidden(m)) continue;
+      if ((m.colour[3] >= 1) !== solid) continue;
       // Source faces point into the rooms, so culling opens the map up when seen from outside.
       m.two || only ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE);
       gl.bindVertexArray(m.vao);
@@ -717,6 +911,8 @@ function draw() {
       gl.uniform4fv(uniform.tint, m.colour);
       gl.uniform1f(uniform.cut, m.cut);
       gl.uniform1i(uniform.glow, glowing.has(m.name) ? 1 : 0);
+      // The colours already hold the shadow strength they were built with.
+      gl.uniform1f(uniform.baked, m.baked && $('baked').checked ? +$('shadows').value / builtShadows : 0);
       (only ? [identity] : m.at).forEach((x, i) => {
         const near = lighting && m.lit?.[i];
         if (near) {
@@ -728,6 +924,7 @@ function draw() {
     }
   }
   gl.uniform1i(uniform.count, -1);
+  gl.uniform1f(uniform.baked, 0);
   gl.uniform1i(uniform.glow, 0);
   if (lighting && lamps.length) {
     // Dots are drawn over everything, so each one that shows can be clicked.
@@ -745,6 +942,8 @@ function draw() {
   }
   drawBloom(w, h);
   drawSprays(matrix, h);
+  drawBeams();
+  drawLinks(matrix, w, h);
   if (marks) {
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
     gl.bindVertexArray(marks.vao);
@@ -781,7 +980,7 @@ function lampAtPoint(x, y) {
   return found;
 }
 // Left or middle drag turns the map. Only a press and release in place picks a light.
-canvas.onpointerdown = e => { e.preventDefault(); drag = { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY, click: e.button === 0, look: e.button === 2 }; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointerdown = e => { e.preventDefault(); document.activeElement?.blur(); drag = { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY, click: e.button === 0, look: e.button === 2 }; canvas.setPointerCapture(e.pointerId); };
 canvas.onpointerup = e => { if (drag?.click) pickLight(lampAtPoint(e.clientX, e.clientY)); drag = null; };
 canvas.onpointercancel = () => drag = null;
 canvas.onmousedown = canvas.onauxclick = canvas.oncontextmenu = e => e.preventDefault();
@@ -872,7 +1071,7 @@ async function poll() {
     const s = await call('/state', undefined, false);
     await render(s);
     // A map given to the exe (dropped on it) builds by itself too.
-    if (s.map && !s.built && !s.busy && autoBuilt !== s.map) { autoBuilt = s.map; if (!s.log.trim()) await act('/build?scale=' + scaleValue()); }
+    if (s.map && !s.built && !s.busy && autoBuilt !== s.map) { autoBuilt = s.map; if (s.before) { $('scale').value = s.before.scale; $('shadows').value = s.before.shadows; $('detail').value = s.before.detail; } if (!s.log.trim()) await act('/build?scale=' + scaleValue()); }
   } catch { say('studshift is closed, reopen studshift.exe'); document.querySelector('footer').classList.add('down'); }
   setTimeout(poll, 1500);
 }

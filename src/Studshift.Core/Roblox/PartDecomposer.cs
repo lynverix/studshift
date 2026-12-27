@@ -41,8 +41,9 @@ public static class PartDecomposer
                 || faces.Count(f => Math.Abs(f.Normal.Dot(u)) < AngleTolerance) != end.Vertices.Count)
                 continue;
             var depth = end.Vertices[0].Dot(u) - vertices.Min(v => v.Dot(u));
-            for (var i = 1; i + 1 < end.Vertices.Count; i++)
-                AddSlab(parts, end.Vertices[0], end.Vertices[i], end.Vertices[i + 1], u, depth);
+            // A cut that ends on a side splits that side in two, so ramps and floors are cut last.
+            AddFace(parts, end.Vertices, u, depth, (a, b) => faces.Any(f => Ridden(f)
+                && Math.Abs(f.Normal.Dot(a - f.Vertices[0])) < LengthTolerance && Math.Abs(f.Normal.Dot(b - f.Vertices[0])) < LengthTolerance));
             return (parts.Count == 1 ? Decomposition.Wedge : Decomposition.Prism, parts);
         }
 
@@ -52,6 +53,8 @@ public static class PartDecomposer
     /// <summary>
     /// Thin slabs behind every face. No slab reaches outside the brush: next to an edge sharper than
     /// 90 degrees the face is inset by up to thickness × cot(angle), leaving a tiny chamfer.
+    /// Beside a ramp or floor the other slabs also stop short of its surface, because an edge that is level
+    /// with it is one more seam to catch on.
     /// </summary>
     public static List<RobloxPart> Shell(IReadOnlyList<Polygon> faces)
     {
@@ -65,16 +68,69 @@ public static class PartDecomposer
             foreach (var other in faces)
             {
                 var shift = thickness * Math.Min(0, face.Normal.Dot(other.Normal));
+                if (Ridden(other) && !Ridden(face)) shift = Math.Min(shift, -ShellThickness / 2);
                 if (other != face && shift < 0 && outline.Count >= 3)
                     outline = BrushBuilder.Clip(outline, new Plane(other.Normal, other.Normal.Dot(other.Vertices[0]) + shift), 1e-9);
             }
-            if (outline.Count < 3) continue;
-            if (Rectangle(new Polygon(face.Normal, outline), thickness) is { } slab) parts.Add(slab);
-            else
-                for (var i = 1; i + 1 < outline.Count; i++)
-                    AddSlab(parts, outline[0], outline[i], outline[i + 1], face.Normal, thickness);
+            if (outline.Count >= 3) AddFace(parts, outline, face.Normal, thickness);
         }
         return parts;
+    }
+
+    // Players slide or stand on these, so every seam in them counts.
+    private static bool Ridden(Polygon face) => face.Normal.Y > 0.05;
+
+    // Fills a flat outline reaching `thickness` behind it, with as few seams as possible.
+    private static void AddFace(List<RobloxPart> parts, IReadOnlyList<Vec3> outline, Vec3 normal, double thickness, Func<Vec3, Vec3, bool>? keep = null)
+    {
+        if (Rectangle(new Polygon(normal, outline), thickness) is { } whole)
+        {
+            parts.Add(whole);
+            return;
+        }
+        if (outline.Count == 4 && Trapezoid(outline, normal, thickness, keep) is { } pieces)
+        {
+            parts.AddRange(pieces);
+            return;
+        }
+        for (var i = 1; i + 1 < outline.Count; i++)
+            AddSlab(parts, outline[0], outline[i], outline[i + 1], normal, thickness, keep);
+    }
+
+    // The ends of a curved ramp are cut at an angle: one block for the middle and one wedge for each slanted end,
+    // so the seams run across the ramp near its ends instead of diagonally along all of it.
+    private static List<RobloxPart>? Trapezoid(IReadOnlyList<Vec3> v, Vec3 normal, double thickness, Func<Vec3, Vec3, bool>? keep)
+    {
+        List<RobloxPart>? best = null;
+        var most = 0.0;
+        for (var i = 0; i < 2; i++)
+        {
+            Vec3 a = v[i], b = v[i + 1], c = v[i + 2], d = v[(i + 3) % 4];
+            var along = (b - a).Normalized();
+            if (along.Cross((c - d).Normalized()).Length > AngleTolerance) continue;
+            var up = normal.Cross(along).Normalized();
+            if (up.Dot(d - a) < 0) up = -up;
+            double At(Vec3 p) => (p - a).Dot(along);
+            double from = Math.Max(0, At(d)), to = Math.Min(At(b), At(c)), height = (d - a).Dot(up);
+            if (to - from < MinSize || height < MinSize || to - from <= most) continue;
+            // Both long sides are cut wherever an end leans, and one of them may belong to a ramp.
+            if (keep != null && (keep(a, b) && (from > MinSize || At(b) - to > MinSize) || keep(d, c) && (from - At(d) > MinSize || At(c) - to > MinSize))) continue;
+            var made = new List<RobloxPart>();
+            Vec3 Low(double x) => a + along * x;
+            Vec3 High(double x) => a + along * x + up * height;
+            made.Add(Rectangle(new Polygon(normal, [Low(from), Low(to), High(to), High(from)]), thickness)!);
+            AddCorner(from, At(d), 0);
+            AddCorner(to, At(c), At(b));
+            (best, most) = (made, to - from);
+
+            // The right angle is where the block ends, on whichever side reaches further.
+            void AddCorner(double block, double high, double low)
+            {
+                if (Math.Abs(high - block) >= MinSize) AddWedge(made, High(block), High(high), Low(block), normal, thickness);
+                else if (Math.Abs(low - block) >= MinSize) AddWedge(made, Low(block), Low(low), High(block), normal, thickness);
+            }
+        }
+        return best;
     }
 
     // A triangular prism with a right-angled cross-section and slanted ends (a mitred surf ramp):
@@ -253,12 +309,21 @@ public static class PartDecomposer
     }
 
     // Fills triangle abc with wedges reaching `thickness` behind it (against `normal`).
-    private static void AddSlab(List<RobloxPart> parts, Vec3 a, Vec3 b, Vec3 c, Vec3 normal, double thickness)
+    private static void AddSlab(List<RobloxPart> parts, Vec3 a, Vec3 b, Vec3 c, Vec3 normal, double thickness, Func<Vec3, Vec3, bool>? keep = null)
     {
         // Order so that a is opposite the longest edge; its angle is the largest.
         double ab = (b - a).Length, bc = (c - b).Length, ca = (a - c).Length;
         if (ab > bc && ab >= ca) (a, b, c) = (c, a, b);
         else if (ca > bc && ca > ab) (a, b, c) = (b, c, a);
+
+        // A triangle without a wide corner can be cut from any of its corners.
+        if (keep != null && (b - a).Dot(c - a) / ((b - a).Length * (c - a).Length) > AngleTolerance)
+            foreach (var (x, y, z) in new[] { (a, b, c), (b, c, a), (c, a, b) })
+                if (!keep(y, z))
+                {
+                    (a, b, c) = (x, y, z);
+                    break;
+                }
 
         var u = b - a;
         var v = c - a;

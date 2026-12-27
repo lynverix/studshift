@@ -17,6 +17,8 @@ public sealed partial class Bsp
     private readonly Dictionary<int, byte[]> _decompressed = [];
 
     public int Version { get; }
+    /// <summary>CS:GO maps are version 21 with the same layout as CS:S maps, but use that game's files.</summary>
+    public bool IsGlobalOffensive => Version == 21;
     public int DisplacementCount => Lump(LumpDispInfo).Length / 176;
     public byte[] Pakfile => Lump(LumpPakfile).ToArray();
 

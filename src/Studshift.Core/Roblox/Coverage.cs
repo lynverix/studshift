@@ -19,11 +19,11 @@ public static class Coverage
         ("func_precipitation", "rain and snow are approximated"),
         ("env_sprite", "glow sprites are approximated"),
         ("env_glow", "glow sprites are approximated"),
-        ("env_beam", "beams are not ported"),
-        ("env_laser", "beams are not ported"),
+        ("env_beam", "beams are approximated by thin glowing parts, without scrolling or flicker"),
+        ("env_laser", "beams are approximated by thin glowing parts, without scrolling or flicker"),
         ("point_spotlight", "light beams are not ported"),
         ("env_projectedtexture", "projected textures are not ported"),
-        ("sky_camera", "the 3D skybox scenery is not ported"),
+        ("sky_camera", "the 3D skybox scenery is enlarged and placed around the map"),
         ("ambient_generic", "sounds are not ported"),
         ("env_soundscape", "sounds are not ported"),
         ("func_door", "doors do not move"),
@@ -38,10 +38,26 @@ public static class Coverage
         ("func_water_analog", "moving water is not ported"),
     ];
 
+    // Read by some part of the converter, or without anything to see or feel in the map.
+    private static readonly HashSet<string> Handled = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "worldspawn", "light", "light_spot", "light_environment", "light_dynamic", "env_fog_controller", "env_sun", "env_cubemap", "env_tonemap_controller",
+        "shadow_control", "water_lod_control", "env_cascade_light", "info_target", "info_null", "info_landmark", "info_no_dynamic_shadow", "info_lighting",
+        "info_teleport_destination", "trigger_teleport", "trigger_multiple", "trigger_once", "trigger_push", "trigger_momentum_timer_start",
+        "trigger_momentum_timer_stop", "func_brush", "func_detail", "func_illusionary", "func_wall", "func_areaportal", "func_areaportalwindow",
+        "func_occluder", "func_viscluster", "func_ladder", "func_buyzone", "func_bomb_target", "func_hostage_rescue", "infodecal", "info_overlay",
+        "logic_auto", "logic_relay", "logic_timer", "logic_case", "math_counter", "game_player_equip", "point_servercommand", "point_clientcommand", "player_weaponstrip",
+    };
+
+    private static bool IsHandled(string name) => Handled.Contains(name)
+        || new[] { "info_player_", "prop_", "filter_", "weapon_" }.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+
     public static List<string> Entities(IEnumerable<MapEntity> entities)
     {
         var counts = entities.GroupBy(e => e.ClassName, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
-        return [.. Notes.Where(n => counts.ContainsKey(n.Class)).Select(n => $"{counts[n.Class]} x {n.Class}: {n.Note}")];
+        return [.. Notes.Where(n => counts.ContainsKey(n.Class)).Select(n => $"{counts[n.Class]} x {n.Class}: {n.Note}"),
+            .. counts.Where(c => !IsHandled(c.Key) && Notes.All(n => !n.Class.Equals(c.Key, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Value} x {c.Key}: not supported, so it is left out")];
     }
 }

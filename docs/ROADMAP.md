@@ -45,7 +45,7 @@ says otherwise. "real" means tested against installed CS:S content.
 | 9.0 | Geometry strategy research: Parts, WedgeParts, MeshParts, Unions; Studio test export | 9.1 | Measured comparison; user Studio results | Studio | Completed (Parts; no bumps in play test) |
 | 9.3 | `.rbxmx` writer and `convert` (collision, Attributes, no scripts) | 9.1, 9.2 | Opens in Studio; ramps match | unit, Studio | Completed (user played surf_nova) |
 | 9.7 | Per-map scale, several scales per run, default 1/16 | 9.3 | One model and report per scale | real | Completed |
-| 9.6 | Opt-in StrafesNET names (Surf, Trigger#, Spawn#) with editable spawns.json; no scripts | 9.3 | Names correct on a permitted surf map | unit, real | Completed (user: bonuses work) |
+| 9.6 | Opt-in StrafesNET names (Surf, Trigger#, Spawn#) with editable spawns.json; no scripts | 9.3 | Names correct on a permitted surf map | unit, real | Completed (user: bonuses work); stage, lobby and bonus numbering reworked, awaiting user check |
 | 9.4 | Precise/Balanced/Optimized modes, safe merging | 9.3 | Fewer parts, no surface change in Precise | unit | Planned |
 | 9.5 | Displacement and model collision | 8.3, 11.4 | Within measured tolerance | real | Partial (displacement and prop .phy collision; user confirmed terrain on surf_nova; tolerance not measured) |
 | **P10 Visual export** |||||
@@ -61,7 +61,7 @@ says otherwise. "real" means tested against installed CS:S content.
 | **P13 Visual effects** |||||
 | 13.1 | Overlays and decals | 10.1 | Placement correct | real | Partial (flat overlay quads and decals; not verified in Studio) |
 | 13.2 | Water meshes | 10.1 | Textured, normal mapped | Studio | Planned |
-| 13.3 | 3D skybox | 10.1, 11.2 | Real geometry aligned | Studio | Planned |
+| 13.3 | 3D skybox | 10.1, 11.2 | Real geometry aligned | Studio | Partial (surf_garden and surf_me in the app preview; not seen in Studio) |
 | 13.4 | Fog, cubemap references, sun/ambient | 9.3 | Applied by the lighting script only (D13) | unit | Partial (sun, ambient, fog, local lights; no cubemaps) |
 | 13.5 | 2D skybox | 10.1 | Six faces, no visible seams | unit, Studio | Partial (exported for four maps; not verified face by face) |
 | 13.6 | Particles, dust, rain, sprites as Roblox emitters | 6.5 | Each effect entity reproduced or reported | unit, Studio | Partial (emitters, sprite glows and preview built; not seen in Studio) |
@@ -75,7 +75,7 @@ says otherwise. "real" means tested against installed CS:S content.
 | 15.3 | Exclude/replace, model previews | 15.1 | Honoured by export | unit | Planned |
 | **P16 Delivery** |||||
 | 16.1 | `validate` command and report | 9.3, 10.1 | Oversize/missing/budget flagged | unit | Planned |
-| 16.2 | Open Cloud upload with asset-ID cache | 10.1, user key | Uploads verified | mock, live | Partial (uploads and Open Use verified live on four maps) |
+| 16.2 | Open Cloud upload with asset-ID cache | 10.1, user key | Uploads verified | mock, live | Partial (uploads and Open Use verified live on four maps); QR and link check before upload added, not yet used on a real upload |
 | 16.6 | Local preview without uploading: opt-in deploy of textures and meshes into Studio's content folder (rbxasset://), in the CLI and exe | 10.1 | Feasibility verified in current Studio; textured map visible; existing files untouched | Studio | Planned |
 | 16.3 | Optional local web UI | stable CLI | Served by the exe | manual | Partial (browser page: pick, build, check pictures, upload, Open Use; upload and Open Use not yet run from it) |
 | 16.4 | Self-contained win-x64 publish with BSPSource and licenses | 6.1 | Runs on a clean machine | manual | Partial (scripts/publish.ps1; not tried on a clean machine; BSPSource license file not bundled) |

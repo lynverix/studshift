@@ -3,14 +3,19 @@ using Studshift.Core.Geometry;
 namespace Studshift.Core.Roblox;
 
 /// <summary>A part as the converter made it. Values are in studs, in Roblox axes.</summary>
-public sealed record SpecialPart(string Key, string Name, double[] Position, double[] Size, double[]? Velocity, bool CanCollide, double[][] Corners, RobloxLight? Light = null, RobloxParticles? Particles = null);
+/// <param name="Source">The destination a spawn was made from, or the one a teleport leads to.</param>
+/// <param name="Place">What a spawn belongs to, such as "stage 3".</param>
+/// <param name="Beam">The colour of a glowing beam.</param>
+/// <param name="Group">Shared by all parts of one map trigger.</param>
+public sealed record SpecialPart(string Key, string Name, double[] Position, double[] Size, double[]? Velocity, bool CanCollide, double[][] Corners, RobloxLight? Light = null, RobloxParticles? Particles = null,
+    string? Source = null, string? Place = null, string? Group = null, int[]? Beam = null);
 
 /// <summary>What the user changed about one part; null keeps the converter's value.</summary>
 public sealed record PartEdit(string? Name = null, double[]? Position = null, double[]? Size = null, double[]? Velocity = null, bool? CanCollide = null,
     double? Brightness = null, double? Range = null, string? Color = null,
     double? Rate = null, double? ParticleSize = null);
 
-public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double LightBrightness = 1, double LightRange = 1, double ParticleAmount = 1, double Punch = 1);
+public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double LightBrightness = 1, double LightRange = 1, double ParticleAmount = 1, double Punch = 1, bool Scenery = true);
 
 public static class MapEdits
 {
@@ -26,9 +31,11 @@ public static class MapEdits
 
         void Walk(RobloxInstance parent)
         {
+            // A brush made of several parts keeps its attributes on the model around them.
             for (var i = 0; i < parent.Children.Count; i++)
             {
                 var node = parent.Children[i];
+                string? Said(string name) => node.Attributes.Concat(parent.Attributes).FirstOrDefault(a => a.Key == name).Value;
                 if (node.Part is { } part)
                 {
                     var lamp = node.Children.FindIndex(c => c.Light != null);
@@ -39,7 +46,9 @@ public static class MapEdits
                     var spray = node.Children.FindIndex(c => c.Particles != null);
                     var particles = spray < 0 ? null : node.Children[spray].Particles;
                     found.Add(new(key, node.Name, Array(part.Position), Array(part.Size), node.Velocity is { } v ? Array(v) : null,
-                        node.CanCollide, [.. part.Corners().Select(c => Array(c).Select(n => Math.Round(n, 2)).ToArray())], light, particles));
+                        node.CanCollide, [.. part.Corners().Select(c => Array(c).Select(n => Math.Round(n, 2)).ToArray())], light, particles,
+                        Said("Source_Destination") ?? Said("Source_target"), Said("Studshift_Place"), Said("Source_model") ?? Said("Source_hammerid") ?? Said("Source_id"),
+                        node.Neon ? [node.Color.R, node.Color.G, node.Color.B] : null));
                     var edit = edits.Parts?.GetValueOrDefault(key);
                     if (light != null)
                     {
@@ -86,7 +95,7 @@ public static class MapEdits
         var copy = new RobloxInstance(from.ClassName, name)
         {
             Part = part, Velocity = velocity, CanCollide = collide, Light = light, Particles = particles, Source = from.Source, Anchored = from.Anchored,
-            Shape = from.Shape, Transparency = from.Transparency, Color = from.Color,
+            Shape = from.Shape, Transparency = from.Transparency, Neon = from.Neon, Color = from.Color,
         };
         copy.Attributes.AddRange(from.Attributes);
         copy.Children.AddRange(from.Children);

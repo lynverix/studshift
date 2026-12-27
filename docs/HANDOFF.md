@@ -1,30 +1,104 @@
 # Handoff
 
 ## Start here (latest; overrides anything older below)
-The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`). 167 tests pass, 2 skipped.
-It builds collision, textures, props, lights, sky, water colour, particles, glow, `.rbxm` and `.rbxl`,
-with a 3D preview, part editing, upload, Open Use and an optional Studio plugin. All committed.
+Updated 2026-12-23. The app is `dist/studshift/studshift.exe` (rebuild with `scripts/publish.ps1`).
+208 tests pass, 2 skipped. **Nothing from 2026-12-23 is committed**; do not discard working-tree changes.
+`PictureCheck.cs`, `BakedLight.cs`, their tests and `src/Studshift.Cli/badwords/` are new, untracked files.
 
+### Notepad list (latest work; nothing here is tried in Studio or StrafesNET yet)
+- **Waiting for the user's screenshots (skipped on request):** blocky sun rays through windows on aircontrol; surf_me's
+  scenery showing inside stages; insects' chains (110 `move_rope`, 12 `keyframe_rope`, not read at all); a missing
+  particle effect on insects (its one `info_particle_system`).
+- **Bumpy ramps:** ramps with slanted ends were cut diagonally along their whole length, and the slabs of neighbouring
+  faces lay level with the ramp at its edges. Now one block plus a wedge per slanted end (`PartDecomposer.AddFace`), and
+  other slabs stop short. Joins on surf faces: aircontrol 1513 to 625, surf_me 8486 to 5103. Some joins remain.
+- **Scenery switch:** `Edits.Scenery`, `upload --no-scenery`. Scenery meshes are bundled in files of their own.
+- **Replace a picture:** Textures tab; `<map>/replacements` and `<map>/originals`. `--replace` takes several folders split by `|`.
+- **Scales:** 1/16 (default), 1/14.25, 1/13.63 (1/13.6286), 1/12. The app keeps the scale a map was built with.
+  1/16 stays the default: a 2016 guide by StrafesNET's author gives surf gravity 50, and CS:S's 800 / 16 is 50.
+- **CS:GO maps** (BSP 21): surf_ameliorate converts. CS:GO is not installed, so 5 materials, the sky and 8 of 14 props are
+  missing. An old CS:GO install is found by itself, or put materials/, models/ or a *_dir.vpk in `Studshift Maps/assets`.
+- **Beams and lasers** are neon parts (`BeamExport`). Coverage now lists every entity class nothing reads.
+- **Sky rooms** can have their own lighting: put a Sky, Atmosphere etc. in `SkyRooms/Room1`. None of the maps here changes its
+  sky by itself. The user offered an .rbxm of the community Lighting Changer; its store page could not be read.
+- Not supported, by use in the user's maps: point_spotlight (59, techslop), sounds (35), func_fish_pool (14, garden),
+  func_rotating (7), doors (4), buttons (4).
+
+### Zone and spawn names (user has not tried it)
+- User rule: the lobby is always `Spawn0`, the first stage always `Spawn1`. Stage N is `SpawnN`; other places, then
+  bonuses in order, take the next free numbers.
+- A destination belongs to the start zone it sits inside; its own name is the fallback. Bonus zones keep their number
+  (`NameCourses` used to renumber them 5 to 8 on surf_me).
+- `ForceTrigger#` is used for the lobby and for teleports near a higher spawn, because `Trigger#` never goes back.
+- A zone of several brushes is one box when they fill or ring it. A teleport to a missing destination is left unnamed.
+- Preview: labelled spawns, lines from teleports, links both ways in the part panel (`app.html`, `fillLinks`).
+- surf_me has not been uploaded. Not play tested: ForceTrigger names, Spawn0, the joined zone boxes.
+
+### Open problem: textures missing after switching Studio accounts
+The Studio script calls `InsertService:LoadAsset` on the uploaded models, which only works when Studio is
+signed in as their owner. The upload key belongs to user `9624289725`; the user's other account is
+`4819521904` and gets "Requester does not have permission for Asset". Open Use (459 assets done) does not
+change this. The script worked on the key's account (2,391 mesh parts, 0 missing) but the place was not saved.
+- Next step (user): run it on `9624289725`, File > Save to File, then open that file on the other account.
+- Alternative: a new key on `4819521904`, then clear only the `Model:` entries of
+  `Documents\Studshift Maps\cache\uploads.json` (keep a backup; ask first) and upload again.
+- Worth building: say this on the Upload and Studio tab and in the script's error.
+
+### Done 2026-12-23
+- **Picture check:** `upload` holds back pictures with a QR code or a readable link (Windows OCR;
+  CLI `--allow <text>` overrides). In the app, flagged or badly named pictures start unticked and ticking one
+  uploads it. Names also match `badwords` (better_profanity, MIT). It can miss, so still look at pictures.
+- **CS:S lighting** (optional; app checkbox or `visuals --baked-light`): lightmaps and prop `.vhv` lighting
+  become vertex colours; finish.lua makes Lighting flat white and turns lamps off. Colours are lifted
+  (`BakedLight.Lift`, by eye). "Shadows" slider (`--shadows`). The preview draws the baked colours.
+  The user saw it on surf_nova in Studio and called it decent. Not tried in Studio on other maps.
+  Without the option, brush meshes are tinted by their average lightmap colour.
+- **Water:** see-through SmoothPlastic instead of Neon. The user has not commented on the final look.
+- Rebuild in the app now rewrites finish.lua (`upload --script-only`); before, only Upload did.
+- Fixed, not confirmed by the user: black light dots in the preview; WASD ignored while a text box had focus.
+- Upload and Studio tab explains what needs a rebuild or upload.
+
+- **LightingScript** (built, not seen in Studio): finish.lua sets Lighting from
+  LightingScript, then saves the final Lighting and its children back into `LightingScript` in the model. Before,
+  CS:S lighting deleted it. The plugin also puts back a missing one in a finished place, and a rebuild updates the
+  plugin. Maps must be rebuilt once (materials-v17). Studio may ask to allow script injection for the plugin.
+
+- **Sky rooms** (the user confirmed it on surf_aircontrol): `Bsp.SkyRooms` finds sealed areas with sky walls from the visibility
+  data (surf_aircontrol: the booster bonus and a small display case; surf_nova: none, its two candidates overlap).
+  Their meshes are kept apart, and finish.lua adds a client script `SkyRooms` that hides whatever is outside the
+  camera's room (LocalTransparencyModifier, only on crossing). Needs a rebuild (materials-v18), an upload of the
+  models that changed (7 on surf_aircontrol, no pictures) and Open Use for them. Not covered: sky walls inside
+  the main area, emitters and lights of other rooms, the app preview. StrafesNET forbids LocalScripts
+  (they break its physics): use a Script with RunContext Client.
+
+- **3D skybox** (seen only in the app preview): `Bsp.Scenery` finds the sky_camera's area; its surfaces and props are
+  enlarged around the map as `sky3d_` meshes, cut to 2000 studs, with no script. surf_garden (3,500 studs wide) and
+  surf_me (16,400 studs wide). Its collision parts stay small at their original place. Unknown: how Roblox copes with the size.
+- **Lighting detail** slider (`--light-detail` 1 to 5) and a live preview: `/preview` runs `visuals --geometry-only` into
+  the map's `preview` folder. About 4 s on surf_me, 30 s on surf_garden. The lag limits (500k, 1M triangles) are guesses.
+  CS:S lighting is on by default and the app's default scale is 1/16. HDR-only maps (surf_garden) now have light.
+- **surf_aircontrol booster course** is now Bonus1 (`NameHiddenBonus`, a guess): nothing in the map leads to it. The
+  "bonus" pad at the start only renames the player and doubles their speed on the main course, so it leads to Spawn1.
+- Next: sky walls over open stages (hide meshes by what each area can see, not only sealed rooms). Maps need a rebuild (materials-v19).
+
+### Not confirmed
+Play test of surf_nova with the new build (bonuses, boosters including angled ones, teleports, zones, frame
+rate, load time), particles, sprite glows, "Color strength". See-through and tinted meshes may ignore baked
+colours. Overlays and decals stay full bright. Not carried over: texture blending, animation, scrolling,
+reflections, 3D skybox, sounds.
+
+### Cautions
 **Uploading is risky.** The account was warned twice for pictures with off-site links (surf_insects QR
-code; surf_nova credits banner with a Twitch link, uploaded from the app). Never retry after a refusal
-or switch accounts to get round it. Cleaned copies are in `replacements/` and
-`Documents\Studshift Mapseplacements`, which the app uses. The name check cannot see picture
-contents, so every picture needs looking at full size. `peposleep` was uploaded from the app although
-the user had asked to add it only by hand.
+code; surf_nova credits banner with a Twitch link). Never retry after a refusal or switch accounts to get
+round one. Cleaned copies are in `replacements/` and `Documents\Studshift Maps\replacements`, which the app
+uses. `peposleep` was uploaded from the app although the user had asked to add it only by hand.
 
-The user has now run upload and the Studio script on surf_nova and calls the result "good enough".
-Water was a flat Neon sheet; it is now dimmed and half see-through, not yet seen in Studio.
-
-Suggested next, in order:
-1. Warn about links and QR codes by reading the pictures themselves before upload.
-2. Cyan cast on walls and overall CS:S look: baked lightmap colour is not reproduced.
-3. Not seen or confirmed in Studio: particles, sprite glows, angled boosters, "Color strength".
-
-Also not carried over: texture blending, animation, scrolling, reflections, 3D skybox, sounds.
-
-Working notes: the user has limited usage, so keep checks small. Start test copies with
-`STUDSHIFT_NO_BROWSER=1` and a `STUDSHIFT_HOME` under `.research`, and view them in Devin's Browser tab.
-The user's own Studshift may be running: never kill it by name; rename the exe to publish beside it.
+### Working with the user
+Keep checks small; usage is limited. Do not tell the user to run something without checking it will have the
+effect described. Start test copies with `STUDSHIFT_NO_BROWSER=1` and a `STUDSHIFT_HOME` under `.research`.
+The user's own Studshift may be running: never kill it by name; rename the exe to publish beside it (old
+`studshift-old-*.exe` copies have piled up in `dist/studshift`). Long shell commands get truncated, so write
+large files with the file tool.
 
 Everything below is history.
 

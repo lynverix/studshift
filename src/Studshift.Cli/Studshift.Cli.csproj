@@ -3,6 +3,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Studshift.Core\Studshift.Core.csproj" />
     <EmbeddedResource Include="app.html" LogicalName="app.html" />
+    <EmbeddedResource Include="badwords\words.txt" LogicalName="words.txt" />
+    <!-- The word list is better_profanity's (MIT), so its licence ships with the exe. -->
+    <None Include="badwords\LICENSE" Link="better_profanity-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <PropertyGroup>

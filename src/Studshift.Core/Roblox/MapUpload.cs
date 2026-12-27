@@ -15,6 +15,9 @@ public sealed record UploadPlan(IReadOnlyList<UploadItem> Images, IReadOnlyList<
 {
     /// <summary>Texture file to its image.</summary>
     public required IReadOnlyDictionary<string, UploadItem> Textures { get; init; }
+    public bool Baked { get; init; }
+    /// <summary>Lowest then highest corner of each sky room, in studs.</summary>
+    public IReadOnlyList<double[]> Rooms { get; init; } = [];
     /// <summary>Roblox Sky property to its picture.</summary>
     public IReadOnlyDictionary<string, UploadItem> Sky { get; init; } = new Dictionary<string, UploadItem>();
     public IEnumerable<UploadItem> Items => Images.Concat(Models.Select(m => m.Item));
@@ -30,11 +33,184 @@ public static class MapUpload
 {
     public const int MeshesPerModel = 40;
 
-    public static UploadPlan Plan(
-        string visuals, VisualReport report, string mapName, bool texturedGlass, IReadOnlyList<string>? skip = null)
+    // The meshes carry the map's own light, so Roblox must show them evenly and add none of its own.
+    private const string BakedScript = """
+        do -- baked lighting
+        	local l = game:GetService("Lighting")
+        	for _, c in l:GetChildren() do
+        		if c:IsA("ColorCorrectionEffect") or c:IsA("Atmosphere") then c:Destroy() end
+        	end
+        	l.Ambient, l.OutdoorAmbient, l.Brightness = Color3.new(1, 1, 1), Color3.new(1, 1, 1), 0
+        	l.EnvironmentDiffuseScale, l.EnvironmentSpecularScale, l.ExposureCompensation = 0, 0, 0
+        	for _, d in map:GetDescendants() do
+        		if d:IsA("Light") then d.Enabled = false end
+        	end
+        end
+        """;
+
+    // Scripts do not run while editing, so the values LightingScript sets are read from its source and set here.
+    private const string ApplyLightingScript = """
+        do -- run LightingScript
+        	local l = game:GetService("Lighting")
+        	local script = map:FindFirstChild("LightingScript")
+        	if script then
+        		for property, value in script.Source:gmatch("l%.(%w+) = ([^\n]+)") do
+        			local r, g, b = value:match("^Color3%.fromRGB%((%d+), (%d+), (%d+)%)")
+        			local set = if r then Color3.fromRGB(tonumber(r), tonumber(g), tonumber(b)) elseif value == "true" then true
+        				elseif value == "false" then false else tonumber(value)
+        			if set ~= nil then l[property] = set end
+        		end
+        		for _, c in script:GetChildren() do
+        			if not l:FindFirstChild(c.Name) then c:Clone().Parent = l end
+        		end
+        	end
+        end
+        """;
+
+    // Writes Lighting as it now is into the map, so the map carries it into any other place.
+    private const string SaveLightingScript = """
+        do -- save LightingScript
+        	local l = game:GetService("Lighting")
+        	local ok, problem = pcall(function()
+        		local lines = { 'local l = game:GetService("Lighting")', "" }
+        		for _, property in { "Ambient", "Brightness", "ColorShift_Bottom", "ColorShift_Top", "EnvironmentDiffuseScale",
+        			"EnvironmentSpecularScale", "GlobalShadows", "OutdoorAmbient", "ClockTime", "GeographicLatitude",
+        			"ExposureCompensation", "FogColor", "FogEnd", "FogStart" } do
+        			local v = l[property]
+        			local text = if typeof(v) == "Color3"
+        				then string.format("Color3.fromRGB(%d, %d, %d)", math.round(v.R * 255), math.round(v.G * 255), math.round(v.B * 255))
+        				else tostring(v)
+        			table.insert(lines, "l." .. property .. " = " .. text)
+        		end
+        		for _, line in { "", "-- Lighting children", "for _, child in script:GetChildren() do", "\tlocal old = l:FindFirstChild(child.Name)",
+        			"\tif old then old:Destroy() end", "\tchild.Parent = l", "end", "" } do
+        			table.insert(lines, line)
+        		end
+        		local new = Instance.new("Script")
+        		new.Name = "LightingScript"
+        		new.Source = table.concat(lines, "\n")
+        		for _, c in l:GetChildren() do
+        			local copy = c:Clone()
+        			if copy then copy.Parent = new end
+        		end
+        		local old = map:FindFirstChild("LightingScript")
+        		new.Parent = map
+        		if old then old:Destroy() end
+        	end)
+        	if ok then print("Studshift: lighting set and LightingScript saved in the map")
+        	else warn("LightingScript could not be saved. If Studio asked about script injection, allow it for this plugin.", problem) end
+        end
+        """;
+
+    /// <summary>
+    /// Adds the one client script a map with sky rooms needs. Roblox has no surface that shows the sky and hides
+    /// what is behind it, so whatever cannot be seen from the camera's room is hidden on that player's screen.
+    /// </summary>
+    private static string RoomScript(IReadOnlyList<double[]> rooms)
     {
+        static string V(double[] b, int at) =>
+            string.Create(CultureInfo.InvariantCulture, $"Vector3.new({b[at]:0.###}, {b[at + 1]:0.###}, {b[at + 2]:0.###})");
+        var boxes = string.Join('\n', rooms.Select(b => "\t{ " + V(b, 0) + ", " + V(b, 3) + " },"));
+        return $$"""
+            do -- sky rooms
+            	local ok, problem = pcall(function()
+            		local new = Instance.new("Script")
+            		new.Name = "SkyRooms"
+            		new.RunContext = Enum.RunContext.Client
+            		new.Source = [==[
+            -- Written by Studshift. Shows only the part of the map the camera is in, so the sky fills the walls of a sky box.
+            -- It changes only what this player sees, and only does work when the camera goes in or out.
+            local map = script.Parent
+            local origin = map:WaitForChild("StudshiftOrigin")
+            local visuals = map:WaitForChild("Visuals")
+            local rooms = {
+            {{boxes}}
+            }
+            local current = 0
+
+            -- Optional: what is inside this script's folder "Room1" (or "Room0", the main map) is in Lighting while the camera is
+            -- in that room: a Sky, Atmosphere, Bloom and so on. An attribute on the folder named after a Lighting property,
+            -- such as FogEnd or Ambient, sets that property. Everything goes back when the camera leaves.
+            local lighting = game:GetService("Lighting")
+            local added, removed, before = {}, {}, {}
+            local function light(room)
+            	for _, c in added do c:Destroy() end
+            	for _, c in removed do c.Parent = lighting end
+            	for property, value in before do lighting[property] = value end
+            	added, removed, before = {}, {}, {}
+            	local look = script:FindFirstChild("Room" .. room)
+            	if not look then return end
+            	for _, c in look:GetChildren() do
+            		for _, old in lighting:GetChildren() do
+            			if old.ClassName == c.ClassName and not table.find(added, old) then
+            				old.Parent = nil
+            				table.insert(removed, old)
+            			end
+            		end
+            		local copy = c:Clone()
+            		copy.Parent = lighting
+            		table.insert(added, copy)
+            	end
+            	for property, value in look:GetAttributes() do
+            		local ok, old = pcall(function() return lighting[property] end)
+            		if ok and pcall(function() lighting[property] = value end) then before[property] = old end
+            	end
+            end
+
+            local function show(part)
+            	if part:IsA("BasePart") then
+            		-- Room -1 is the 3D skybox, which is seen from everywhere.
+            		local room = part:GetAttribute("Room") or 0
+            		part.LocalTransparencyModifier = if room == current or room == -1 then 0 else 1
+            	end
+            end
+
+            local function update()
+            	local at = origin.CFrame:PointToObjectSpace(workspace.CurrentCamera.CFrame.Position)
+            	local room = 0
+            	for i, box in rooms do
+            		if at:Max(box[1]) == at and at:Min(box[2]) == at then
+            			room = i
+            			break
+            		end
+            	end
+            	if room == current then return end
+            	current = room
+            	for _, part in visuals:GetDescendants() do show(part) end
+            	light(room)
+            end
+
+            visuals.DescendantAdded:Connect(show)
+            for _, part in visuals:GetDescendants() do show(part) end
+            game:GetService("RunService"):BindToRenderStep("StudshiftSkyRooms", Enum.RenderPriority.Camera.Value + 1, update)
+            ]==]
+            		-- Folders the user filled in stay when the script is made again.
+            		local old = map:FindFirstChild("SkyRooms")
+            		for room = 0, {{rooms.Count}} do
+            			local look = old and old:FindFirstChild("Room" .. room)
+            			if not look then
+            				look = Instance.new("Folder")
+            				look.Name = "Room" .. room
+            			end
+            			look.Parent = new
+            		end
+            		if old then old:Destroy() end
+            		new.Parent = map
+            	end)
+            	if not ok then warn("SkyRooms could not be added. If Studio asked about script injection, allow it for this plugin.", problem) end
+            end
+            """;
+    }
+
+    public static UploadPlan Plan(
+        string visuals, VisualReport report, string mapName, bool texturedGlass, IReadOnlyList<string>? skip = null, bool scenery = true)
+    {
+        // Bundled apart from the map, so leaving the scenery out or taking it back does not change the other files.
+        bool IsScenery(VisualMesh m) => m.Name.StartsWith(VisualExport.SceneryPrefix, StringComparison.Ordinal);
+        var used = report.Meshes.Where(m => !IsScenery(m)).Chunk(MeshesPerModel).ToList();
+        if (scenery) used.AddRange(report.Meshes.Where(IsScenery).Chunk(MeshesPerModel));
         var textures = new Dictionary<string, UploadItem>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in report.Meshes.Where(m => m.Texture != null && (texturedGlass || !m.Glass)).Select(m => m.Texture!)
+        foreach (var file in used.SelectMany(m => m).Where(m => m.Texture != null && (texturedGlass || !m.Glass)).Select(m => m.Texture!)
                      .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
         {
             if (skip?.Any(s => file.Contains(s, StringComparison.OrdinalIgnoreCase)) == true) continue;
@@ -53,7 +229,7 @@ public static class MapUpload
         var gltfFile = Directory.GetFiles(visuals, "*.gltf").Single();
         var gltf = JsonNode.Parse(File.ReadAllText(gltfFile))!;
         var bin = File.ReadAllBytes(Path.ChangeExtension(gltfFile, ".bin"));
-        var models = report.Meshes.Chunk(MeshesPerModel).Select((meshes, i) =>
+        var models = used.Select((meshes, i) =>
         {
             var item = new UploadItem("Model", $"{mapName} meshes {i + 1} ({meshes.Length} meshes)", $"{mapName}_{i + 1}.glb",
                 "model/gltf-binary", Glb.Extract(gltf, bin, [.. meshes.Select(m => m.Name)]));
@@ -61,7 +237,7 @@ public static class MapUpload
         }).ToList();
 
         // Identical files under two names are one upload.
-        return new UploadPlan([.. textures.Values.DistinctBy(i => i.Key)], models) { Textures = textures, Sky = sky };
+        return new UploadPlan([.. textures.Values.DistinctBy(i => i.Key)], models) { Textures = textures, Sky = sky, Baked = report.Baked, Rooms = report.Rooms ?? [] };
     }
 
     /// <summary>
@@ -137,7 +313,15 @@ public static class MapUpload
             if game:GetService("RunService"):IsRunning() then return end
             task.wait(3)
             local found = workspace:FindFirstChild("{name}")
-            if not (found and found:FindFirstChild("StudshiftOrigin") and not found:FindFirstChild("Visuals")) then return end
+            if not (found and found:FindFirstChild("StudshiftOrigin")) then return end
+            if found:FindFirstChild("Visuals") then
+            	-- Finished before: only put back a missing LightingScript.
+            	if not found:FindFirstChild("LightingScript") then
+            		local map = found
+            		{SaveLightingScript}
+            	end
+            	return
+            end
             print("Studshift: adding textures and models to {name}. Save the place when it finishes.")
 
             {script}
@@ -168,8 +352,10 @@ public static class MapUpload
                 meshes.Append($"\t[{Quote(m.Name)}] = {{{string.Join(",", m.Center.Select(N))},{image},{string.Join(",", color.Select(N))},")
                     .Append($"{N(1 - m.Alpha)},{Quote(m.AlphaMode)},{(m.Glass ? "true" : "false")},{string.Join(",", m.Size.Select(N))},")
                     .Append($"{(m.DoubleSided ? "true" : "false")},{(m.Glow ? "true" : "false")}");
+                if (plan.Rooms.Count > 0) meshes.Append($",{m.Room}");
                 if (m.Places is { } places)
-                    meshes.Append(",{").AppendJoin(',', places.Select(p => "{" + string.Join(",", p.Select(N)) + "}")).Append('}');
+                    meshes.Append(",{").AppendJoin(',', places.Select((p, i) => "{" + string.Join(",", p.Select(N))
+                        + (m.PlaceRooms is { } inside ? $",{inside[i]}" : "") + "}")).Append('}');
                 meshes.Append("},\n");
             }
         }
@@ -183,14 +369,10 @@ public static class MapUpload
         }
         if (sky.Length > 0)
         {
-            // Under the lighting script, which moves its children into Lighting when the map runs.
-            sky.Insert(0, "\t\tlocal holder = map:FindFirstChild(\"LightingScript\") or game:GetService(\"Lighting\")\n"
-                + "\t\tlocal old = holder:FindFirstChild(\"StudshiftSky\")\n\t\tif old then old:Destroy() end\n"
+            sky.Insert(0, "\t\tlocal lighting = game:GetService(\"Lighting\")\n"
+                + "\t\tlocal old = lighting:FindFirstChild(\"StudshiftSky\")\n\t\tif old then old:Destroy() end\n"
                 + "\t\tlocal sky = Instance.new(\"Sky\")\n\t\tsky.Name = \"StudshiftSky\"\n\t\tsky.CelestialBodiesShown = false\n");
-            sky.Append("\t\tsky.Parent = holder\n")
-                .Append("\t\tlocal lighting = game:GetService(\"Lighting\")\n\t\tif holder ~= lighting then\n")
-                .Append("\t\t\tlocal shown = lighting:FindFirstChild(\"StudshiftSky\")\n\t\t\tif shown then shown:Destroy() end\n")
-                .Append("\t\t\tsky:Clone().Parent = lighting\n\t\tend\n");
+            sky.Append("\t\tsky.Parent = lighting\n");
         }
 
         // Roblox only draws the halo around Neon and emissive surfaces when Lighting has a bloom.
@@ -211,7 +393,7 @@ public static class MapUpload
             local origin = reference.CFrame
             assert(not map:FindFirstChild("Visuals"), "Visuals already exists; delete that folder to run again")
 
-            -- name = {x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, glow, props}
+            -- name = {x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, glow{{(plan.Rooms.Count > 0 ? ", room" : "")}}, props}
             -- A prop mesh is copied to each CFrame in props; x, y, z are only used without it.
             local meshes = {
             {{meshes}}}
@@ -232,7 +414,7 @@ public static class MapUpload
             		local m = part:IsA("MeshPart") and meshes[part.Name]
             		if not m then continue end
             		meshes[part.Name] = nil
-            		local x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, glow, props = table.unpack(m)
+            		local x, y, z, image, r, g, b, transparency, alphaMode, glass, sx, sy, sz, doubleSided, glow, {{(plan.Rooms.Count > 0 ? "room, " : "")}}props = table.unpack(m)
             		local color = Color3.new(r, g, b)
             		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
             		-- Roblox may rescale meshes on upload, so the size is set as well as the position.
@@ -247,9 +429,10 @@ public static class MapUpload
             			part.Transparency = 0.6
             		elseif not texture then
             			if glow then part.Material = Enum.Material.Neon end
-            			-- Full strength Neon is a flat solid sheet, so water is dimmed and let through.
-            			if glow and alphaMode == "BLEND" then
-            				part.Color, part.Transparency = color:Lerp(Color3.new(), 0.3), 0.5
+            			-- Water: a clear, faintly shiny surface in the map's water colour.
+            			if alphaMode == "BLEND" and not glow then
+            				part.Material, part.Reflectance = Enum.Material.SmoothPlastic, 0.1
+            				color = color:Lerp(Color3.fromRGB(60, 85, 90), 0.5)
             			end
             			part.Color = color
             		elseif alphaMode == "OPAQUE" and color == Color3.new(1, 1, 1) and not glow then
@@ -257,12 +440,11 @@ public static class MapUpload
             		else
             			-- A SurfaceAppearance is what makes see-through and tinted textures work.
             			local ok, problem = pcall(function()
-            				local key = table.concat({ texture, alphaMode, color:ToHex(), tostring(glow) }, " ")
+            				local key = table.concat({ texture, alphaMode, tostring(glow) }, " ")
             				if not surfaces[key] then
             					local surface = Instance.new("SurfaceAppearance")
             					surface.ColorMap = texture
             					surface.AlphaMode = if alphaMode == "OPAQUE" then Enum.AlphaMode.Overlay else Enum.AlphaMode.Transparency
-            					surface.Color = color
             					if glow then
             						-- The picture is its own mask: bright areas glow. Only Studio may set it.
             						local lit, why = pcall(function()
@@ -273,7 +455,9 @@ public static class MapUpload
             					end
             					surfaces[key] = surface
             				end
-            				surfaces[key]:Clone().Parent = part
+            				local copy = surfaces[key]:Clone()
+            				copy.Color = color
+            				copy.Parent = part
             			end)
             			if not ok then
             				warn(part.Name, "SurfaceAppearance failed:", problem)
@@ -287,23 +471,29 @@ public static class MapUpload
             		if props then
             			for _, c in props do
             				local copy = part:Clone()
-            				copy.CFrame = origin * CFrame.new(table.unpack(c)) * turn
+            				copy.CFrame = origin * CFrame.new(table.unpack(c, 1, 12)) * turn
+            				copy:SetAttribute("Room", c[13])
             				copy.Parent = folder
             			end
             		else
             			part.CFrame = origin * CFrame.new(x, y, z) * turn
+            			{{(plan.Rooms.Count > 0 ? "part:SetAttribute(\"Room\", room)" : "")}}
             			part.Parent = folder
             		end
             	end
             	model:Destroy()
             end
             folder.Parent = map
+            {{ApplyLightingScript}}
             do -- sky
             {{sky}}
             end
             do -- glow
             {{bloom}}
             end
+            {{(plan.Baked ? BakedScript : "")}}
+            {{SaveLightingScript}}
+            {{(plan.Rooms.Count > 0 ? RoomScript(plan.Rooms) : "")}}
 
             local missing = 0
             for name in meshes do
@@ -314,7 +504,7 @@ public static class MapUpload
             if missing == 0 and {{(models.Count == plan.Models.Count ? "true" : "false")}} then
             	local props = {{(plan.Models.Any(x => x.Meshes.Any(v => v.Places != null)) ? "nil" : "map:FindFirstChild(\"Props\")")}}
             	for _, part in map:GetDescendants() do
-            		if part:IsA("BasePart") and not part:IsDescendantOf(folder) and not (props and part:IsDescendantOf(props)) then
+            		if part:IsA("BasePart") and not part:IsDescendantOf(folder) and not (props and part:IsDescendantOf(props)) and part.Parent.Name ~= "{{BeamExport.FolderName}}" then
             			part.Transparency = 1
             		end
             	end

@@ -8,7 +8,7 @@ assets for the StrafesNET surf system. Only maps converted with their creator's 
 
 ## Non-negotiable restrictions (override everything else)
 - **No gameplay mechanics.** No teleports, stages, timers, checkpoints, platform logic,
-  trigger behaviour, or generated gameplay scripts (the one exception is the lighting script, D13). Triggers/clips become parts plus
+  trigger behaviour, or generated gameplay scripts (the exceptions are the lighting script, D13, and the visual-only sky room script, D14). Triggers/clips become parts plus
   metadata; moving geometry is exported in its initial state; animated models in reference pose.
 - Never request or use `.ROBLOSECURITY` or any session cookie. API keys are never logged or hardcoded.
 - Uploading is optional and explicitly configured; local export works offline without a key.

@@ -10,6 +10,14 @@ namespace Studshift.Tests;
 
 public class VisualTests
 {
+    [Fact]
+    public void BakedLightGivesItsColourButNotItsBrightness()
+    {
+        Assert.Equal([1, 1, 1], VisualExport.Tint(default));
+        Assert.Equal([0.84, 0.96, 1], VisualExport.Tint(new(0.088, 0.128, 0.136)));
+        Assert.Equal(VisualExport.Tint(new(1, 0.5, 0.5)), VisualExport.Tint(new(0.02, 0.01, 0.01)));
+    }
+
     private static byte[] Bytes(Action<BinaryWriter> write)
     {
         var stream = new MemoryStream();
@@ -101,7 +109,7 @@ public class VisualTests
         var faces = Bsp.Parse(FloorBsp(pak, (0, -1), (0x80, -1))).Faces(out var displacements);
         using var assets = AssetFileSystem.ForCounterStrikeSource(null, null, pak);
         return VisualExport.Export("m", faces, displacements, assets, pak, new CoordinateTransform(1.0 / 16),
-            OutputDirectory.Open(temp.At(folder)), replacements);
+            OutputDirectory.Open(temp.At(folder)), replacements is null ? null : [replacements]);
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Studshift.Core.Imaging;
 using Studshift.Core.Assets;
 using Studshift.Core.Formats;
 using Studshift.Core.Roblox;
@@ -16,7 +17,8 @@ using Studshift.Core.Roblox;
 public sealed partial class App(Func<string[], Task<int>> run, string? home = null)
 {
     // Change the number to make every map build again. It is the last file a build writes.
-    private const string MaterialsFile = "materials-v16.json";
+    private const string MaterialsFile = "materials-v21.json";
+    private const string FlaggedFile = "flagged.json";
     private readonly string _home = Path.GetFullPath(home ?? Environment.GetEnvironmentVariable("STUDSHIFT_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Studshift Maps"));
     private readonly string _token = System.Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -106,8 +108,9 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 Json(context, Data());
                 return;
             case ("GET", "/file") when Built && query["p"] is { } asked:
-                var full = Path.GetFullPath(Path.Combine(VisualFolder, asked));
-                if (!full.StartsWith(VisualFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) break;
+                var from = query["from"] == "preview" ? Folder("preview") : VisualFolder;
+                var full = Path.GetFullPath(Path.Combine(from, asked));
+                if (!full.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) break;
                 Reply(context, 200, full.EndsWith(".png") ? "image/png" : "application/octet-stream", File.ReadAllBytes(full));
                 return;
             case ("GET", "/script") when Built && File.Exists(Folder("upload", "finish.lua")):
@@ -132,8 +135,17 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 Select(query["name"] ?? "");
                 break;
             case "/build" when _map != null:
-                var scale = query["scale"] == "1/16" ? "1/16" : "0.07017543859649122";
-                Start(() => Build(scale));
+                var scale = Scale(query["scale"]);
+                var baked = query["baked"] == "1";
+                var shadows = query["shadows"] ?? "1";
+                var detail = query["detail"] ?? "2";
+                Start(() => Build(scale, baked, shadows, detail));
+                break;
+            case "/preview" when Built:
+                // Only the meshes, in a folder of their own: the built map stays as it is until a rebuild.
+                string[] ask = ["visuals", BspFile, .. OwnAssets, "--output", Folder("preview"), "--scale", Scale(query["scale"]), "--overwrite", "--geometry-only",
+                    "--baked-light", "--light-detail", query["detail"] ?? "2"];
+                Start(() => run(ask));
                 break;
             case "/save" when Built:
                 var save = await JsonSerializer.DeserializeAsync<JsonElement>(request.InputStream);
@@ -141,6 +153,14 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 store.Write("edits.json", Encoding.UTF8.GetBytes(save.GetProperty("edits").GetRawText()));
                 store.Write("names.json", Encoding.UTF8.GetBytes(save.GetProperty("names").GetRawText()));
                 break;
+            case "/replace" when Built && query["p"] is { } wanted:
+                using (var body = new MemoryStream())
+                {
+                    await request.InputStream.CopyToAsync(body);
+                    Replace(wanted, body.ToArray());
+                }
+                Json(context, Data());
+                return;
             case "/upload" when Built:
                 var skip = await JsonSerializer.DeserializeAsync<string[]>(request.InputStream) ?? [];
                 var output = OutputDirectory.Open(Folder("upload"), overwrite: true);
@@ -148,7 +168,10 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 Start(async () =>
                 {
                     var code = await run(["upload", "--visuals", VisualFolder, "--output", output.Root, "--cache", Cache, "--skip-file", file,
-                    .. File.Exists(Folder("upload", "names.json")) ? ["--names", Folder("upload", "names.json")] : Array.Empty<string>(), "--all"]);
+                    .. File.Exists(Folder("upload", "names.json")) ? ["--names", Folder("upload", "names.json")] : Array.Empty<string>(),
+                    .. SceneryOption,
+                    // Already checked: flagged pictures start unticked, so a ticked one is meant.
+                    .. File.Exists(Folder("visuals", FlaggedFile)) ? ["--no-picture-check"] : Array.Empty<string>(), "--all"]);
                     if (code == 0 && File.Exists(AutoMarker)) InstallPlugin();
                     return code;
                 });
@@ -187,6 +210,53 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         Json(context, State());
     }
 
+    private static readonly (string Choice, string Value)[] Scales =
+        [("1/16", "1/16"), ("fit", "0.07017543859649122"), ("1/13.63", "1/13.6286"), ("1/12", "1/12")];
+
+    private static string Scale(string? asked) => Scales.FirstOrDefault(s => s.Choice == asked, Scales[0]).Value;
+
+    // The choice the map was last built with, so opening or rebuilding it does not change its size.
+    private string BuiltScale()
+    {
+        var file = Folder("collision", "conversion-report.json");
+        if (!File.Exists(file)) return Scales[0].Choice;
+        using var report = JsonDocument.Parse(File.ReadAllText(file));
+        var built = report.RootElement.GetProperty("Scale").GetDouble();
+        return Scales.FirstOrDefault(s => Math.Abs(CoordinateTransform.ParseScale(s.Value) - built) < 1e-9, Scales[0]).Choice;
+    }
+
+    /// <summary>
+    /// Uses the user's own picture instead of one from the map, now and in later builds, or with no data goes back
+    /// to the map's own. The first original is kept beside the replacements.
+    /// </summary>
+    private void Replace(string file, byte[] png)
+    {
+        if (!Pictures(Report()).Contains(file, StringComparer.OrdinalIgnoreCase)) throw new InvalidDataException($"Not a picture of this map: {file}");
+        var name = file["textures/".Length..];
+        var visuals = OutputDirectory.Open(VisualFolder, overwrite: true);
+        var (mine, original) = (Path.Combine(Folder("replacements"), name), Path.Combine(Folder("originals"), name));
+        if (png.Length == 0)
+        {
+            if (!File.Exists(original)) return;
+            visuals.Write(file, File.ReadAllBytes(original));
+            File.Delete(mine);
+        }
+        else
+        {
+            var (width, height, _) = Png.Decode(png);
+            if (Math.Max(width, height) > 1024) throw new InvalidDataException("Roblox takes pictures up to 1024 pixels wide or high.");
+            if (!File.Exists(original))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+                File.Copy(Path.Combine(VisualFolder, file), original);
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(mine)!);
+            File.WriteAllBytes(mine, png);
+            visuals.Write(file, png);
+        }
+        CheckPictures();
+    }
+
     private void InstallPlugin()
     {
         if (!Built || !File.Exists(Folder("upload", "finish.lua"))) return;
@@ -203,6 +273,8 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             .Select(n => $"[{Quote(n.Key[6..])}]={Quote(n.Value)}");
         return $"\ndo local renames = {{{string.Join(',', pairs)}}} for _, p in folder:GetDescendants() do p.Name = renames[p.Name] or p.Name end end\n";
     }
+
+    private sealed record Before(double Shadows = 1, int Detail = BakedLight.UsualDetail);
 
     private object State()
     {
@@ -222,6 +294,9 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 ? Directory.GetDirectories(_home).Where(d => Directory.Exists(Path.Combine(d, "input"))).Select(Path.GetFileName).ToArray()
                 : [],
             built,
+            preview = built && File.Exists(Folder("preview", "visuals.json")) ? File.GetLastWriteTimeUtc(Folder("preview", "visuals.json")).Ticks.ToString() : "",
+            // For a map that has to be built again, the choices it was built with before.
+            before = !built && _map != null && !_busy && Read<Before>("visuals", "visuals.json") is { } old ? new { old.Shadows, old.Detail, scale = BuiltScale() } : null,
             hasKey,
             version = built ? File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")).Ticks.ToString() : "",
             script = built && File.Exists(Folder("upload", "finish.lua")),
@@ -252,11 +327,31 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         lock (_log) _log.Clear();
     }
 
-    [GeneratedRegex("sex|nude|naked|porn|hentai|saddam|hitler|nazi|swastika|weed|drug|blood|gore|beer|vodka|discord|youtube|www|http|logo|madison|hic[ _]|fuck|shit|dick|penis|boob|tits|ahegao|rape|kys|nigg|fag|credit|thank|twitch|twitter|instagram|qr[_ ]?code|peposleep", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("sex|nude|naked|porn|hentai|saddam|hitler|nazi|swastika|weed|drug|blood|gore|beer|vodka|discord|youtube|www|http|logo|madison|hic[ _]|nsfw|xxx|onlyfans|pussy|kkk|suicide|fuck|shit|dick|penis|boob|tits|ahegao|rape|kys|nigg|fag|credit|thank|twitch|twitter|instagram|qr[_ ]?code|peposleep", RegexOptions.IgnoreCase)]
     private static partial Regex Suspect();
 
     /// <summary>A name worth a second look before it reaches Roblox. It says nothing about what a picture shows.</summary>
-    public static bool Flagged(string name) => NameFilter.Clean(name) != name || Suspect().IsMatch(name);
+    public static bool Flagged(string name) => NameFilter.Clean(name) != name || Suspect().IsMatch(name) || HasBadWord(name);
+
+    private static readonly HashSet<string> BadWords = LoadBadWords();
+
+    private static HashSet<string> LoadBadWords()
+    {
+        using var reader = new StreamReader(typeof(App).Assembly.GetManifestResourceStream("words.txt")!);
+        return reader.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    // Whole words only, so "glass" and "cockpit" pass. Also read without trailing numbers and with digits as letters.
+    private static bool HasBadWord(string name)
+    {
+        var words = NameWord().Matches(name).Select(m => m.Value).ToList();
+        return words.Concat(words.Zip(words.Skip(1), (a, b) => a + " " + b)).Any(word => BadWords.Contains(word)
+            || BadWords.Contains(word.TrimEnd("0123456789".ToCharArray()))
+            || word.Any(char.IsLetter) && BadWords.Contains(word.Replace('0', 'o').Replace('1', 'i').Replace('3', 'e').Replace('4', 'a').Replace('5', 's').Replace('@', 'a').Replace('$', 's')));
+    }
+
+    [GeneratedRegex("[A-Za-z0-9@$]+")]
+    private static partial Regex NameWord();
 
     private T? Read<T>(params string[] parts) where T : class => File.Exists(Folder(parts))
         ? JsonSerializer.Deserialize<T>(File.ReadAllText(Folder(parts)), MapEdits.Json) : null;
@@ -265,16 +360,20 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     {
         if (!Built) return new { };
         var report = Report();
-                var files = report.Meshes.Where(m => m.Texture != null && !m.Glass).Select(m => m.Texture!)
-            .Concat(report.Sky?.Values.ToArray() ?? []).Distinct(StringComparer.OrdinalIgnoreCase);
-        var pictures = files.Select(file =>
-        {
-            var materials = report.Meshes.Where(m => m.Texture == file).SelectMany(m => new[] { m.Material, m.Model ?? "" });
-            return new { file, flagged = Flagged(file) || materials.Any(Flagged) };
-        }).OrderByDescending(p => p.flagged).ThenBy(p => p.file, StringComparer.OrdinalIgnoreCase).ToList();
+        if (!File.Exists(Folder("visuals", FlaggedFile)))
+            // Without the file the upload still checks the pictures itself.
+            try { CheckPictures(); }
+            catch (IOException e) { Console.WriteLine(e.Message); }
+        var found = Read<List<string>>("visuals", FlaggedFile) ?? [];
+        var pictures = Pictures(report).Select(file => new { file, flagged = found.Contains(file) || Named(report, file), replaced = File.Exists(Path.Combine(Folder("replacements"), file["textures/".Length..])) })
+            .OrderByDescending(p => p.flagged).ThenBy(p => p.file, StringComparer.OrdinalIgnoreCase).ToList();
         return new
         {
             pictures,
+            baked = report.Baked,
+            scale = BuiltScale(),
+            shadows = report.Shadows,
+            detail = report.Detail,
             sky = report.Sky,
             lighting = Read<RobloxLighting>("collision", "lighting.json"),
             materials = Read<List<MaterialNote>>("visuals", MaterialsFile) ?? [],
@@ -282,7 +381,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 .OrderByDescending(m => m.flagged).ThenByDescending(m => m.prop).ToList(),
             parts = (Read<List<SpecialPart>>("collision", "parts.json") ?? []).Select(p => new
             {
-                p.Key, p.Name, p.Position, p.Size, p.Velocity, p.CanCollide, p.Corners,
+                p.Key, p.Name, p.Position, p.Size, p.Velocity, p.CanCollide, p.Corners, p.Source, p.Place, p.Group, p.Beam,
                 light = p.Light is { } l ? new { l.Brightness, l.Range, l.Angle, color = new int[] { l.Color.R, l.Color.G, l.Color.B } } : null,
                 particles = p.Particles is { } e ? new
                 {
@@ -295,6 +394,31 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             skip = File.Exists(Folder("upload", "skip.txt")) ? File.ReadAllLines(Folder("upload", "skip.txt")) : null,
         };
     }
+
+    private static IEnumerable<string> Pictures(VisualReport report) => report.Meshes.Where(m => m.Texture != null && !m.Glass).Select(m => m.Texture!)
+        .Concat(report.Sky?.Values.ToArray() ?? []).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private static bool Named(VisualReport report, string file) => Flagged(file)
+        || report.Meshes.Where(m => m.Texture == file).Any(m => Flagged(m.Material) || Flagged(m.Model ?? ""));
+
+    // Flagged pictures start unticked, including in a list of unticked pictures saved earlier.
+    private void CheckPictures()
+    {
+        var report = Report();
+        var files = Pictures(report).ToList();
+        Console.WriteLine($"Checking {files.Count} pictures for links, QR codes and names...");
+        var found = PictureCheck.Check(files.ToDictionary(f => f, f => File.ReadAllBytes(Path.Combine(VisualFolder, f))));
+        foreach (var (file, why) in found) Console.WriteLine($"Unticked {file}: {why}");
+        var flagged = files.Where(f => found.ContainsKey(f) || Named(report, f)).ToList();
+        var skip = Folder("upload", "skip.txt");
+        if (File.Exists(skip))
+            OutputDirectory.Open(Folder("upload"), overwrite: true).Write("skip.txt",
+                Encoding.UTF8.GetBytes(string.Join('\n', Untick(File.ReadAllLines(skip), flagged, Read<List<string>>("visuals", FlaggedFile) ?? []))));
+        OutputDirectory.Open(VisualFolder, overwrite: true).Write(FlaggedFile, JsonSerializer.SerializeToUtf8Bytes(flagged));
+    }
+
+    /// <summary>Adds newly flagged pictures. Ones flagged before and ticked again since stay ticked.</summary>
+    public static string[] Untick(string[] skip, IEnumerable<string> flagged, IEnumerable<string> before) => [.. skip.Union(flagged.Except(before))];
 
     private VisualReport Report() => JsonSerializer.Deserialize<VisualReport>(File.ReadAllText(Folder("visuals", "visuals.json")))!;
 
@@ -314,18 +438,30 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         });
     }
 
-    private async Task<int> Build(string scale)
+    private async Task<int> Build(string scale, bool baked, string shadows, string detail)
     {
         Console.WriteLine("Building collision and lighting...");
-        var code = await run(["convert", BspFile, "--output", Folder("collision"), "--scale", scale, "--strafesnet-names", "--overwrite",
+        var code = await run(["convert", BspFile, "--output", Folder("collision"), "--scale", scale, "--strafesnet-names", "--overwrite", .. OwnAssets,
             .. File.Exists(Folder("upload", "edits.json")) ? ["--edits", Folder("upload", "edits.json")] : Array.Empty<string>()]);
         if (code != 0) return code;
         Console.WriteLine("Building textures and models...");
         // Cleaned copies of pictures that must not be uploaded as they are, by their path under "textures".
-        var replacements = Path.Combine(_home, "replacements");
+        // The map's own come first, then the ones for every map.
+        var replacements = string.Join('|', new[] { Folder("replacements"), Path.Combine(_home, "replacements") }.Where(Directory.Exists));
         code = await run(["visuals", BspFile, "--output", VisualFolder, "--scale", scale, "--overwrite",
-            .. Directory.Exists(replacements) ? ["--replace", replacements] : Array.Empty<string>()]);
+            .. baked ? ["--baked-light", "--shadows", shadows, "--light-detail", detail] : Array.Empty<string>(),
+            .. OwnAssets, .. replacements.Length > 0 ? ["--replace", replacements] : Array.Empty<string>()]);
         if (code != 0) return code;
+
+        CheckPictures();
+        // The script is made from the build, so an old one would undo what was just rebuilt.
+        if (File.Exists(Folder("upload", "finish.lua")))
+        {
+            var skipped = Folder("upload", "skip.txt");
+            code = await run(["upload", "--visuals", VisualFolder, "--output", Folder("upload"), "--cache", Cache, "--script-only",
+                .. SceneryOption, .. File.Exists(skipped) ? ["--skip-file", skipped] : Array.Empty<string>()]);
+            if (code != 0) return code;
+        }
 
         var visual = Report();
         using var report = JsonDocument.Parse(File.ReadAllText(Folder("collision", "conversion-report.json")));
@@ -337,14 +473,26 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             .. visual.NotApplied ?? [],
         ];
         OutputDirectory.Open(VisualFolder, overwrite: true).Write("coverage.txt", Encoding.UTF8.GetBytes(string.Join('\n', lines.Distinct())));
-        using var assets = AssetFileSystem.ForCounterStrikeSource(GameLocator.Resolve(null), [], Bsp.Parse(File.ReadAllBytes(BspFile)).Pakfile);
+        using var assets = Assets();
         var special = visual.Meshes.Select(m => m.Material).Distinct().Order().Select(m => Describe(assets, m)).Where(m => m.Notes.Count > 0);
         OutputDirectory.Open(VisualFolder, overwrite: true).Write(MaterialsFile,
             JsonSerializer.SerializeToUtf8Bytes(special, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        if (File.Exists(AutoMarker)) InstallPlugin();
         return 0;
     }
 
+    private string[] SceneryOption => Read<Edits>("upload", "edits.json")?.Scenery == false ? ["--no-scenery"] : [];
+
+    // Materials and models for maps from games that are not installed.
+    private string[] OwnAssets => Directory.Exists(Path.Combine(_home, "assets")) ? ["--assets", Path.Combine(_home, "assets")] : [];
+
     private sealed record MaterialNote(string Name, List<string> Notes, string Text);
+
+    private AssetFileSystem Assets()
+    {
+        var bsp = Bsp.Parse(File.ReadAllBytes(BspFile));
+        return AssetFileSystem.ForCounterStrikeSource(GameLocator.Resolve(null), OwnAssets.Skip(1), bsp.Pakfile, bsp.IsGlobalOffensive);
+    }
 
     private static MaterialNote Describe(AssetFileSystem assets, string material)
     {
@@ -367,7 +515,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         var upload = Folder("upload");
         var skip = Path.Combine(upload, "skip.txt");
         string[] skipArgs = File.Exists(skip) ? ["--skip-file", skip] : [];
-        var plan = MapUpload.Plan(VisualFolder, Report(), _map!, texturedGlass: false, File.Exists(skip) ? File.ReadAllLines(skip) : null);
+        var plan = MapUpload.Plan(VisualFolder, Report(), _map!, texturedGlass: false, File.Exists(skip) ? File.ReadAllLines(skip) : null, SceneryOption.Length == 0);
         var ids = File.Exists(Cache) ? JsonSerializer.Deserialize<Dictionary<string, long>>(File.ReadAllText(Cache))! : [];
         // finish.lua marks its list with the first model's ID, so another map's meshes are never picked up.
         var first = plan.Models.Count > 0 && ids.TryGetValue(plan.Models[0].Item.Key, out var id) ? id : 0;
@@ -377,7 +525,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             Console.WriteLine("no mesh ids yet. upload, run the studio script, try again");
             return 1;
         }
-        return await run(["upload", "--visuals", VisualFolder, "--output", upload, "--cache", Cache, .. skipArgs,
+        return await run(["upload", "--visuals", VisualFolder, "--output", upload, "--cache", Cache, .. SceneryOption, .. skipArgs,
             "--open-use", "--yes", "--mesh-ids", string.Join(',', meshes)]);
     }
 

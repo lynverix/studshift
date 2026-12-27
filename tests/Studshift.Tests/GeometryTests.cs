@@ -111,6 +111,27 @@ public class GeometryTests
         });
     }
 
+    // A ramp whose ends are cut at different angles, as on a curve, with a leaning underside so it has to be a shell.
+    [Fact]
+    public void ARampWithSlantedEndsHasFewSeamsAndNothingLevelWithItsEdges()
+    {
+        var up = new Vec3(0, 3, 4).Normalized();
+        var faces = BrushBuilder.Build(
+        [
+            new(up, 8), new(new Vec3(0, -1, 0.1).Normalized(), 4), new(new Vec3(0, 0, -1), 6), new(new Vec3(0, -0.2, 1).Normalized(), 14),
+            new(new Vec3(-1, 0, 0.3).Normalized(), 30), new(new Vec3(1, 0, 0.2).Normalized(), 30),
+        ])!;
+        var ramp = faces.MaxBy(f => f.Normal.Dot(up))!;
+        var parts = PartDecomposer.Shell(faces);
+
+        // Pieces with a whole side in the ramp's surface, not just an edge.
+        var level = parts.Where(p => p.Corners().Count(c => Math.Abs((c - ramp.Vertices[0]).Dot(ramp.Normal)) < 1e-6) >= 3).ToList();
+        Assert.InRange(level.Count, 1, 3);
+        Assert.True(PartDecomposer.Protrusion(faces, parts) < 1e-6);
+        var centre = ramp.Vertices.Aggregate((a, b) => a + b) / ramp.Vertices.Count;
+        Assert.All(ramp.Vertices, v => Assert.Contains(level, p => Inside(p, v + (centre - v) * 0.01 - ramp.Normal * 0.001)));
+    }
+
     [Fact]
     public void ExporterAcceptsAnotherCollisionStrategy()
     {

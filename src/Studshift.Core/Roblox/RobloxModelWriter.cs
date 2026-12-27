@@ -19,6 +19,7 @@ public sealed class RobloxInstance(string className, string name)
     public int? Shape { get; init; }
     public bool CanCollide { get; init; } = true;
     public double Transparency { get; init; }
+    public bool Neon { get; init; }
     public (byte R, byte G, byte B) Color { get; init; } = (163, 162, 165);
     public List<KeyValuePair<string, string>> Attributes { get; } = [];
     public List<RobloxInstance> Children { get; } = [];
@@ -60,6 +61,7 @@ public static class RobloxModelWriter
             Property(xml, "bool", "CanCollide", instance.CanCollide ? "true" : "false");
             Property(xml, "bool", "CastShadow", "false");
             Property(xml, "float", "Transparency", Number(instance.Transparency));
+            if (instance.Neon) Property(xml, "token", "Material", "288");
             Property(xml, "token", "TopSurface", "0");
             Property(xml, "token", "BottomSurface", "0");
             var (r, g, b) = instance.Color;

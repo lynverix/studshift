@@ -49,12 +49,22 @@ public sealed class AssetFileSystem : IDisposable
         _mounts.Add((source, files));
     }
 
-    /// <summary>Mounts in priority order: map pakfile, user directories, then CS:S content.</summary>
-    public static AssetFileSystem ForCounterStrikeSource(string? gameRoot, IEnumerable<string>? extraDirectories = null, byte[]? pakfile = null)
+    /// <summary>Mounts in priority order: map pakfile, user directories, CS:GO content for its maps, then CS:S content.</summary>
+    public static AssetFileSystem ForCounterStrikeSource(string? gameRoot, IEnumerable<string>? extraDirectories = null, byte[]? pakfile = null, bool globalOffensive = false)
     {
         var fs = new AssetFileSystem();
         if (pakfile is { Length: > 0 }) fs.MountZip(pakfile, "bsp pakfile");
-        foreach (var dir in extraDirectories ?? []) fs.MountDirectory(Path.GetFullPath(dir));
+        foreach (var dir in extraDirectories ?? [])
+        {
+            fs.MountDirectory(Path.GetFullPath(dir));
+            if (Directory.Exists(dir))
+                foreach (var vpk in Directory.GetFiles(dir, "*_dir.vpk").Order(StringComparer.OrdinalIgnoreCase)) fs.MountVpk(vpk);
+        }
+        if (globalOffensive && GameLocator.FindGlobalOffensive() is { } csgo)
+        {
+            foreach (var content in new[] { "materials", "models" }) fs.MountDirectory(csgo, content);
+            fs.MountVpk(Path.Combine(csgo, "pak01_dir.vpk"));
+        }
         if (gameRoot is null) return fs;
 
         var custom = Path.Combine(gameRoot, "cstrike", "custom");

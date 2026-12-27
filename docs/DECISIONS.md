@@ -15,3 +15,4 @@
 | D11 | All writes go through `OutputDirectory` (new/empty/own directory, no deletes, no VMF overwrite) | Per-command checks | User file-safety rules |
 | D12 | BSPSource always decompiles into a new empty directory | Delete and rewrite | Same |
 | D13 | Generate `LightingScript` (Lighting properties, parents its own children); `--no-lighting` omits it | No scripts at all | User-requested StrafesNET lighting format; it is not gameplay, which is what PROMPT.md forbids |
+| D14 | Client script `SkyRooms`, only on maps with sealed sky rooms: hides what is outside the camera's room | Sky picture on the walls (no depth); moving the sky per frame | User-requested; Roblox has no surface that shows the sky and hides what is behind it. Visual only |

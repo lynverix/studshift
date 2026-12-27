@@ -12,13 +12,17 @@ namespace Studshift.Core.Roblox;
 public sealed record VisualMesh(
     string Name, string Material, int Triangles, double[] Center, double[] Size,
     string? Texture = null, string AlphaMode = "OPAQUE", double[]? Color = null, double Alpha = 1, bool Glass = false,
-    bool DoubleSided = false, List<double[]>? Places = null, string? Model = null, bool Glow = false);
+    bool DoubleSided = false, List<double[]>? Places = null, string? Model = null, bool Glow = false,
+    /// <summary>The sky room it belongs to, counted from 1; 0 is the rest of the map and -1 the 3D skybox, seen from everywhere. Props have one per place.</summary>
+    int Room = 0, List<int>? PlaceRooms = null);
 
 public sealed record VisualTexture(string File, string Source, bool Replaced, List<string> Materials, int Surfaces);
 
 public sealed record VisualReport(
     int Surfaces, int Triangles, int Displacements, List<VisualMesh> Meshes,
-    List<VisualTexture> Textures, List<string> Missing, List<string>? NotApplied = null, Dictionary<string, string>? Sky = null);
+    List<VisualTexture> Textures, List<string> Missing, List<string>? NotApplied = null, Dictionary<string, string>? Sky = null, bool Baked = false, double Shadows = 1,
+    /// <summary>Lowest then highest corner of each sky room, in studs.</summary>
+    List<double[]>? Rooms = null, int Detail = BakedLight.UsualDetail);
 
 /// <summary>
 /// Visual geometry as glTF with external PNG textures, in studs and Roblox axes. Nothing is uploaded.
@@ -29,8 +33,61 @@ public static class VisualExport
     public const int MaxTriangles = 20_000;
     private const int MaxTextureSize = 1024;
     private const double CellStuds = 1024;
+    // Below the 2048 studs Roblox allows, for 3D skybox surfaces that are cut to fit.
+    private const double SceneryCell = 2000;
+    public const string SceneryPrefix = "sky3d_";
 
     private sealed record Look(string? Texture, string AlphaMode, double[] Color, bool Glass = false, bool DoubleSided = false, bool Glow = false);
+
+    private sealed record Corner(Vec3 At, Vec3 Normal, double U, double V, double S, double T, Vec3 Colour);
+
+    // Cuts a face along the lightmap cells, so that there is a vertex wherever the light changes.
+    private static IEnumerable<List<Corner>> Cut(List<Corner> face, Lightmap map, int detail)
+    {
+        foreach (var (s0, t0, s1, t1) in BakedLight.Cells(map, detail))
+        {
+            // Outer cells are left open, so nothing of the face is lost beyond the last luxel.
+            var piece = face;
+            if (s0 > 0) piece = Keep(piece, c => c.S - s0);
+            if (s1 < map.Width - 1) piece = Keep(piece, c => s1 - c.S);
+            if (t0 > 0) piece = Keep(piece, c => c.T - t0);
+            if (t1 < map.Height - 1) piece = Keep(piece, c => t1 - c.T);
+            if (piece.Count >= 3) yield return piece;
+        }
+    }
+
+    private static List<Corner> Keep(List<Corner> polygon, Func<Corner, double> inside)
+    {
+        var kept = new List<Corner>();
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var (a, b) = (polygon[i], polygon[(i + 1) % polygon.Count]);
+            var (da, db) = (inside(a), inside(b));
+            if (da >= 0) kept.Add(a);
+            if (da * db >= 0) continue;
+            var t = da / (da - db);
+            double Mix(double x, double y) => x + (y - x) * t;
+            kept.Add(new Corner(a.At + (b.At - a.At) * t, a.Normal + (b.Normal - a.Normal) * t,
+                Mix(a.U, b.U), Mix(a.V, b.V), Mix(a.S, b.S), Mix(a.T, b.T), a.Colour + (b.Colour - a.Colour) * t));
+        }
+        return kept;
+    }
+
+    // Cuts a surface along a grid, so that no mesh is larger than Roblox allows.
+    private static IEnumerable<(List<Corner> Piece, long X, long Y, long Z)> Blocks(List<Corner> face)
+    {
+        static long At(double v) => (long)Math.Floor(v / SceneryCell);
+        for (var x = At(face.Min(c => c.At.X)); x <= At(face.Max(c => c.At.X)); x++)
+            for (var y = At(face.Min(c => c.At.Y)); y <= At(face.Max(c => c.At.Y)); y++)
+                for (var z = At(face.Min(c => c.At.Z)); z <= At(face.Max(c => c.At.Z)); z++)
+                {
+                    var (low, piece) = (new Vec3(x, y, z) * SceneryCell, face);
+                    piece = Keep(Keep(piece, c => c.At.X - low.X), c => low.X + SceneryCell - c.At.X);
+                    piece = Keep(Keep(piece, c => c.At.Y - low.Y), c => low.Y + SceneryCell - c.At.Y);
+                    piece = Keep(Keep(piece, c => c.At.Z - low.Z), c => low.Z + SceneryCell - c.At.Z);
+                    if (piece.Count >= 3) yield return (piece, x, y, z);
+                }
+    }
 
     private sealed class Chunk(string material, Look look)
     {
@@ -43,27 +100,34 @@ public static class VisualExport
         /// <summary>Where a prop mesh stands; null for map surfaces, whose positions are already final.</summary>
         public IReadOnlyList<BspProp>? Places { get; init; }
         public string? Model { get; init; }
+        public int Room { get; init; }
+        /// <summary>Baked light of its surfaces, weighted by area.</summary>
+        public Vec3 Light { get; set; }
+        public List<Vec3> Colors { get; } = [];
     }
 
     public static VisualReport Export(
         string name, IReadOnlyList<BspFace> faces, int displacements, AssetFileSystem assets, byte[]? pakfile,
-        CoordinateTransform transform, OutputDirectory output, string? replacements = null, CancellationToken cancel = default,
-        IReadOnlyList<PropModel>? props = null, string? sky = null)
+        CoordinateTransform transform, OutputDirectory output, IReadOnlyList<string>? replacements = null, CancellationToken cancel = default,
+        IReadOnlyList<PropModel>? props = null, string? sky = null, bool baked = false, double shadows = 1,
+        IReadOnlyList<SkyRoom>? rooms = null, IReadOnlyList<BspFace>? scenery = null, int detail = BakedLight.UsualDetail,
+        bool geometryOnly = false)
     {
         var textures = new Dictionary<string, VisualTexture>(StringComparer.OrdinalIgnoreCase);
         var missing = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var notApplied = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var looks = new Dictionary<string, Look>(StringComparer.OrdinalIgnoreCase);
         var chunks = new List<Chunk>();
-        var open = new Dictionary<(string, long, long, long), Chunk>();
+        var open = new Dictionary<(string, long, long, long, int), Chunk>();
         var surfaces = 0;
 
         foreach (var face in faces) Add(face, null);
+        foreach (var face in scenery ?? []) Add(face, null, distant: true);
         // Each model is built once around its own origin; its placements only move copies of it.
         foreach (var prop in props ?? [])
             foreach (var face in prop.Faces) Add(face, prop);
 
-        void Add(BspFace face, PropModel? prop)
+        void Add(BspFace face, PropModel? prop, bool distant = false)
         {
             cancel.ThrowIfCancellationRequested();
             if (!looks.TryGetValue(face.Material, out var look))
@@ -76,47 +140,72 @@ public static class VisualExport
             var order = Enumerable.Range(0, points.Count).ToList();
             if (winding.Dot(normal) < 0) order.Reverse();
 
-            var triangles = new List<(int A, int B, int C)>();
-            for (var i = 2; i < order.Count; i++)
-                if ((points[order[i - 1]] - points[order[0]]).Cross(points[order[i]] - points[order[0]]).Length > 1e-6)
-                    triangles.Add((0, i - 1, i));
-            if (triangles.Count == 0) return;
-            surfaces++;
-            if (look.Texture != null) textures[look.Texture] = textures[look.Texture] with { Surfaces = textures[look.Texture].Surfaces + 1 };
-
+            var lightmap = baked && !look.Glow && !look.Glass ? face.Lightmap : null;
+            var corners = order.Select(i => new Corner(points[i], face.Normals is { } smooth ? CoordinateTransform.Direction(smooth[i]) : normal,
+                face.Uvs[i].U, face.Uvs[i].V, lightmap?.At[i].S ?? 0, lightmap?.At[i].T ?? 0,
+                look.Glow || look.Glass ? new Vec3(1, 1, 1) : face.Colors?[i] ?? new Vec3(1, 1, 1))).ToList();
             var center = points.Aggregate((a, b) => a + b) / points.Count;
+            // Measured just in front of the surface, so a wall belongs to the side it faces.
+            var room = distant ? -1 : prop is null && rooms is { Count: > 0 }
+                ? RoomAt(rooms, face.Vertices.Aggregate((a, b) => a + b) / face.Vertices.Count + face.Normal) : 0;
             var key = prop is null
-                ? (face.Material.ToLowerInvariant(), Cell(center.X), Cell(center.Y), Cell(center.Z))
-                : ($"{prop.Name}|{props!.TakeWhile(p => p != prop).Count()}|{face.Material}", 0L, 0L, 0L);
-            if (!open.TryGetValue(key, out var chunk) || chunk.Indices.Count / 3 + triangles.Count > MaxTriangles)
-                chunks.Add(open[key] = chunk = new Chunk(face.Material, look) { Places = prop?.Places, Model = prop?.Name });
-
+                ? (face.Material.ToLowerInvariant(), Cell(center.X), Cell(center.Y), Cell(center.Z), room)
+                : ($"{prop.Name}|{props!.TakeWhile(p => p != prop).Count()}|{face.Material}", 0L, 0L, 0L, 0);
             // Whole repeats are dropped so tiled coordinates stay small.
             var (du, dv) = (Math.Floor(face.Uvs.Min(t => t.U)), Math.Floor(face.Uvs.Min(t => t.V)));
-            var first = chunk.Positions.Count;
-            foreach (var i in order)
+
+            var drawn = false;
+            var blocks = distant ? Blocks(corners).Select(b => (b.Piece, Key: (face.Material.ToLowerInvariant(), b.X, b.Y, b.Z, room))) : [(corners, key)];
+            foreach (var (piece, home) in blocks.SelectMany(b => lightmap is null ? [b] : Cut(b.Item1, lightmap, detail).Select(p => (p, b.Item2))))
             {
-                chunk.Positions.Add(points[i]);
-                chunk.Normals.Add(face.Normals is { } smooth ? CoordinateTransform.Direction(smooth[i]) : normal);
-                chunk.Uvs.Add((face.Uvs[i].U - du, face.Uvs[i].V - dv));
+                var triangles = new List<(int A, int B, int C)>();
+                for (var i = 2; i < piece.Count; i++)
+                    if ((piece[i - 1].At - piece[0].At).Cross(piece[i].At - piece[0].At).Length > 1e-6)
+                        triangles.Add((0, i - 1, i));
+                if (triangles.Count == 0) continue;
+                drawn = true;
+                if (!open.TryGetValue(home, out var chunk) || chunk.Indices.Count / 3 + triangles.Count > MaxTriangles)
+                    chunks.Add(open[home] = chunk = new Chunk(face.Material, look) { Places = prop?.Places, Model = prop?.Name, Room = room });
+
+                var first = chunk.Positions.Count;
+                foreach (var c in piece)
+                {
+                    chunk.Positions.Add(c.At);
+                    chunk.Normals.Add(c.Normal);
+                    chunk.Uvs.Add((c.U - du, c.V - dv));
+                    if (!baked) continue;
+                    var light0 = lightmap is null ? c.Colour : BakedLight.At(lightmap, c.S, c.T);
+                    chunk.Colors.Add(new Vec3(Math.Pow(light0.X, shadows), Math.Pow(light0.Y, shadows), Math.Pow(light0.Z, shadows)));
+                }
+                foreach (var (a, b, c) in triangles) chunk.Indices.AddRange([first + a, first + b, first + c]);
+                if (face.Light is { } light)
+                    chunk.Light += light * triangles.Sum(t => (piece[t.B].At - piece[t.A].At).Cross(piece[t.C].At - piece[t.A].At).Length);
             }
-            foreach (var (a, b, c) in triangles) chunk.Indices.AddRange([first + a, first + b, first + c]);
+            if (!drawn) return;
+            surfaces++;
+            if (look.Texture != null) textures[look.Texture] = textures[look.Texture] with { Surfaces = textures[look.Texture].Surfaces + 1 };
         }
 
         var skybox = string.IsNullOrEmpty(sky) ? null : SkyExport.Export(sky, assets, (file, source, width, height, rgba) =>
         {
-            var replacement = replacements is null ? null : Path.Combine(replacements, file["textures/".Length..]);
-            var replaced = File.Exists(replacement);
-            output.Write(file, replaced ? File.ReadAllBytes(replacement!) : Png.Encode(width, height, rgba));
+            var replacement = Replacement(file);
+            var replaced = replacement != null;
+            if (!geometryOnly) output.Write(file, replaced ? File.ReadAllBytes(replacement!) : Png.Encode(width, height, rgba));
             textures[file] = new VisualTexture(file, source, replaced, [], 0);
         }, missing);
-        ExportPackedTextures();
-        var meshes = WriteGltf(name, chunks, transform, output);
+        if (!geometryOnly) ExportPackedTextures();
+        var meshes = WriteGltf(name, chunks, transform, output, rooms ?? []);
         var report = new VisualReport(surfaces, meshes.Sum(m => m.Triangles), displacements, meshes,
-            [.. textures.Values.OrderBy(t => t.File, StringComparer.OrdinalIgnoreCase)], [.. missing], [.. notApplied], skybox);
+            [.. textures.Values.OrderBy(t => t.File, StringComparer.OrdinalIgnoreCase)], [.. missing], [.. notApplied], skybox, baked, shadows,
+            rooms is { Count: > 0 } ? [.. rooms.Select(r => Box(transform.Point(r.Low), transform.Point(r.High)))] : null, detail);
         output.Write("visuals.json", JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true }));
-        output.Write("textures.html", Encoding.UTF8.GetBytes(Gallery(report)));
+        if (!geometryOnly) output.Write("textures.html", Encoding.UTF8.GetBytes(Gallery(report)));
         return report;
+
+        static double[] Box(Vec3 a, Vec3 b) => [Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z),
+            Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z)];
+
+        string? Replacement(string file) => replacements?.Select(folder => Path.Combine(folder, file["textures/".Length..])).FirstOrDefault(File.Exists);
 
         static long Cell(double value) => (long)Math.Floor(value / CellStuds);
 
@@ -160,7 +249,7 @@ public static class VisualExport
                     }
                     missing.Add(path);
                 }
-                else if (vmt.IsSet("%compilewater") || vmt.Shader.Equals("water", StringComparison.OrdinalIgnoreCase)) return new Look(null, "BLEND", [.. WaterColor(Triple(vmt.Get("$fogcolor"))).Select(c => Math.Pow(c, 2.2)), 0.75], Glow: true);
+                else if (vmt.IsSet("%compilewater") || vmt.Shader.Equals("water", StringComparison.OrdinalIgnoreCase)) return new Look(null, "BLEND", [.. WaterColor(Triple(vmt.Get("$fogcolor"))).Select(c => Math.Pow(c, 2.2)), 0.35]);
                 else if (Triple(vmt.Get("$color")) != null) return new Look(Tint(face.Material, color), mode, [1, 1, 1, opacity]);
                 else missing.Add($"{face.Material}: no $basetexture");
             }
@@ -178,7 +267,7 @@ public static class VisualExport
             var file = $"textures/studshift/glass_{Convert.ToHexString(pixel)}.png".ToLowerInvariant();
             if (!textures.TryGetValue(file, out var record))
             {
-                output.Write(file, Png.Encode(4, 4, [.. Enumerable.Range(0, 16).SelectMany(_ => pixel)]));
+                if (!geometryOnly) output.Write(file, Png.Encode(4, 4, [.. Enumerable.Range(0, 16).SelectMany(_ => pixel)]));
                 textures[file] = record = new VisualTexture(file, "glass tint", false, [], 0);
             }
             record.Materials.Add(material);
@@ -213,8 +302,9 @@ public static class VisualExport
 
         VisualTexture Save(string file, string source, Vtf vtf, int frame, bool opaque, bool additive = false)
         {
-            var replacement = replacements is null ? null : Path.Combine(replacements, file["textures/".Length..]);
-            var replaced = File.Exists(replacement);
+            var replacement = Replacement(file);
+            var replaced = replacement != null;
+            if (geometryOnly) return new VisualTexture(file, source, replaced, [], 0);
             byte[] png;
             if (replaced) png = File.ReadAllBytes(replacement!);
             else
@@ -243,6 +333,17 @@ public static class VisualExport
     /// The water's own colour, brightened as CS:S shows it (matched by eye): some grey is taken out and the
     /// strongest channel raised to 0.85. Water without a fog colour is dark blue.
     /// </summary>
+    /// <summary>
+    /// The colour of the baked light without its brightness, which Roblox supplies itself. Coarse steps let
+    /// meshes share a SurfaceAppearance. Only the report carries it, so uploaded models stay the same.
+    /// </summary>
+    public static double[] Tint(Vec3 light)
+    {
+        var max = Math.Max(light.X, Math.Max(light.Y, light.Z));
+        double Channel(double c) => max > 0 ? Math.Round(Math.Pow(c / max, 1 / 2.2) * 25) / 25 : 1;
+        return [Channel(light.X), Channel(light.Y), Channel(light.Z)];
+    }
+
     public static double[] WaterColor(double[]? fog)
     {
         if (fog is null || fog.Max() <= 0) return [0.26, 0.42, 0.53];
@@ -289,7 +390,15 @@ public static class VisualExport
             columns[0].Z, columns[1].Z, columns[2].Z];
     }
 
-    private static List<VisualMesh> WriteGltf(string name, List<Chunk> chunks, CoordinateTransform transform, OutputDirectory output)
+    private static int RoomAt(IReadOnlyList<SkyRoom> rooms, Vec3 point)
+    {
+        for (var i = 0; i < rooms.Count; i++)
+            if (rooms[i].Contains(point)) return i + 1;
+        return 0;
+    }
+
+    private static List<VisualMesh> WriteGltf(
+        string name, List<Chunk> chunks, CoordinateTransform transform, OutputDirectory output, IReadOnlyList<SkyRoom> rooms)
     {
         var bin = new MemoryStream();
         var writer = new BinaryWriter(bin);
@@ -376,6 +485,18 @@ public static class VisualExport
                 writer.Write((float)v);
             }
             var uvs = Accessor(start, chunk.Uvs.Count, 5126, "VEC2", 34962);
+            var attributes = new Dictionary<string, int> { ["POSITION"] = positions, ["NORMAL"] = normals, ["TEXCOORD_0"] = uvs };
+            if (chunk.Colors.Count > 0)
+            {
+                start = bin.Position;
+                foreach (var c in chunk.Colors)
+                {
+                    writer.Write((float)c.X);
+                    writer.Write((float)c.Y);
+                    writer.Write((float)c.Z);
+                }
+                attributes["COLOR_0"] = Accessor(start, chunk.Colors.Count, 5126, "VEC3", 34962);
+            }
             start = bin.Position;
             foreach (var index in chunk.Indices) writer.Write(index);
             var indices = Accessor(start, chunk.Indices.Count, 5125, "SCALAR", 34963);
@@ -383,12 +504,14 @@ public static class VisualExport
             // Plain characters only: the name travels through Roblox's importer into a Lua script.
             var leaf = new string([.. NameFilter.Clean(chunk.Material[(chunk.Material.LastIndexOf('/') + 1)..]).ToLowerInvariant()
                 .Take(30).Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' ? c : '_')]);
-            var meshName = $"{leaf}_{meshes.Count}";
+            var meshName = $"{(chunk.Room < 0 ? SceneryPrefix : "")}{leaf}_{meshes.Count}";
             meshes.Add(new
             {
                 name = meshName,
-                primitives = new[] { new { attributes = new { POSITION = positions, NORMAL = normals, TEXCOORD_0 = uvs }, indices, material } },
+                primitives = new[] { new { attributes, indices, material } },
             });
+            // Glass keeps its own tint, and glowing surfaces are not lit by the map.
+            var tint = chunk.Colors.Count > 0 || look.Glass || look.Glow ? [1, 1, 1] : Tint(chunk.Light);
             var places = chunk.Places?.Select(p => Placement(p, middle, transform)).ToList();
             if (places is null) nodes.Add(new { name = meshName, mesh = meshes.Count - 1 });
             else
@@ -403,7 +526,8 @@ public static class VisualExport
                 [.. low.Select((v, i) => high[i] - v)],
                 look.Texture, look.AlphaMode,
                 // Untextured colours are linear for glTF; Roblox wants display values.
-                [.. look.Color.Take(3).Select(c => look.Texture is null ? Math.Pow(c, 1 / 2.2) : c)], look.Color[3], look.Glass, look.DoubleSided, places, chunk.Model, look.Glow));
+                [.. look.Color.Take(3).Select((c, i) => (look.Texture is null ? Math.Pow(c, 1 / 2.2) : c) * tint[i])], look.Color[3], look.Glass, look.DoubleSided, places, chunk.Model, look.Glow,
+                chunk.Room, rooms.Count > 0 ? chunk.Places?.Select(p => RoomAt(rooms, p.Origin)).ToList() : null));
         }
 
         if (result.Count == 0) return result;

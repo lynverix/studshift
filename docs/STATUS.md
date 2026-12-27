@@ -1,7 +1,20 @@
 # Status
 
-163 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
+208 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
 what is waiting on the user: "Start here" in HANDOFF.md.
+
+`upload` now checks pictures for QR codes and readable links and holds flagged ones back (can miss). The app unticks them instead. Names are also matched, whole words only, against better_profanity's list (`src/Studshift.Cli/badwords`, MIT).
+
+Without the CS:S lighting option, brush meshes are tinted by their average lightmap colour. Not yet seen in Studio.
+
+Optional "CS:S lighting" bakes the lightmaps into vertex colours; seen on surf_nova in Studio. The Studio script
+only works signed in as the account that owns the uploaded models (see HANDOFF).
+
+The Studio script sets Lighting and saves `LightingScript` in the model, with CS:S lighting too. Not yet seen in
+Studio.
+
+Sky rooms: sealed areas with sky walls (surf_aircontrol's booster bonus) hide the rest of the map through a small
+client script. Confirmed by the user. 3D skyboxes (sky_camera) are enlarged around the map; seen in the app preview only.
 
 ## Open problem
 Bonuses 1 and 2 fixed in out/surf_nova14, not yet play tested. On 2026-12-22 the user confirmed the textured map looks good with the 180-degree

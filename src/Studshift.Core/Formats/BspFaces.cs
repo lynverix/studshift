@@ -5,19 +5,46 @@ namespace Studshift.Core.Formats;
 /// <summary>A drawn surface in Source units. UVs count texture repeats, with V pointing down.</summary>
 public sealed record BspFace(
     IReadOnlyList<Vec3> Vertices, IReadOnlyList<(double U, double V)> Uvs, Vec3 Normal, string Material,
-    Vec3 Reflectivity, MapEntity? Entity, IReadOnlyList<Vec3>? Normals = null, bool Solid = true);
+    Vec3 Reflectivity, MapEntity? Entity, IReadOnlyList<Vec3>? Normals = null, bool Solid = true,
+    /// <summary>Average linear light CS:S baked onto the face, if it has a lightmap.</summary>
+    Vec3? Light = null, Lightmap? Lightmap = null, IReadOnlyList<Vec3>? Colors = null);
+
+/// <summary>Linear light samples in rows, and where each vertex of the face falls among them.</summary>
+public sealed record Lightmap(int Width, int Height, Vec3[] Samples, IReadOnlyList<(double S, double T)> At)
+{
+    /// <summary>The samples as display colours, kept because every cut and vertex asks for them again.</summary>
+    public Vec3[]? Display { get; set; }
+}
 
 public sealed partial class Bsp
 {
     private const int LumpVertexes = 3, LumpFaces = 7, LumpEdges = 12, LumpSurfEdges = 13, LumpDispVerts = 33, LumpFacesHdr = 58;
+    private const int LumpLighting = 8, LumpLightingHdr = 53;
 
     // sky2d, sky, trigger, nodraw, hint, skip
     private const int InvisibleSurface = 0x2 | 0x4 | 0x40 | 0x80 | 0x100 | 0x200;
 
+    // Luxels are RGB with a shared power of two. A bumped face's first set is the flat one.
+    private static Lightmap? ReadLightmap(ReadOnlySpan<byte> face, ReadOnlySpan<byte> lighting, (double, double)[] at)
+    {
+        var (offset, count) = (Int(face, 20), (long)(Int(face, 36) + 1) * (Int(face, 40) + 1));
+        if (face[16] == 255 || offset < 0 || count <= 0 || offset + count * 4 > lighting.Length) return null;
+        var samples = new Vec3[count];
+        for (var i = 0; i < count; i++)
+        {
+            var luxel = lighting.Slice(offset + i * 4, 4);
+            samples[i] = new Vec3(luxel[0], luxel[1], luxel[2]) * (Math.Pow(2, (sbyte)luxel[3]) / 255);
+        }
+        return new Lightmap(Int(face, 36) + 1, Int(face, 40) + 1, samples, at);
+    }
+
     /// <summary>Faces the game draws. A displacement becomes one face per triangle.</summary>
     public List<BspFace> Faces(out int displacements)
     {
-        var faces = Lump(Lump(LumpFaces).Length > 0 ? LumpFaces : LumpFacesHdr);
+        // Some maps are compiled for HDR only, and keep an ordinary face list that has no light.
+        var hdr = Lump(LumpFaces).Length == 0 || Lump(LumpLighting).Length == 0 && Lump(LumpFacesHdr).Length > 0;
+        var faces = Lump(hdr ? LumpFacesHdr : LumpFaces);
+        var lighting = Lump(hdr ? LumpLightingHdr : LumpLighting);
         var vertexes = Lump(LumpVertexes);
         var edges = Lump(LumpEdges);
         var surfEdges = Lump(LumpSurfEdges);
@@ -55,6 +82,7 @@ public sealed partial class Bsp
                 var (start, n) = (Int(face, 4), (short)UShort(face, 8));
                 var vertices = new Vec3[n];
                 var uvs = new (double U, double V)[n];
+                var luxels = new (double S, double T)[n];
                 for (var i = 0; i < n; i++)
                 {
                     var edge = Int(surfEdges, (start + i) * 4);
@@ -63,13 +91,18 @@ public sealed partial class Bsp
                     // Alignment is relative to the model, so it is computed before placement.
                     uvs[i] = ((local.X * Float(tex, 0) + local.Y * Float(tex, 4) + local.Z * Float(tex, 8) + Float(tex, 12)) / width,
                         (local.X * Float(tex, 16) + local.Y * Float(tex, 20) + local.Z * Float(tex, 24) + Float(tex, 28)) / height);
+                    luxels[i] = (local.X * Float(tex, 32) + local.Y * Float(tex, 36) + local.Z * Float(tex, 40) + Float(tex, 44) - Int(face, 28),
+                        local.X * Float(tex, 48) + local.Y * Float(tex, 52) + local.Z * Float(tex, 56) + Float(tex, 60) - Int(face, 32));
                     vertices[i] = entity is null ? local : PropCollision.Rotate(local, angles) + origin;
                 }
                 var p = UShort(face, 0) * 20;
                 var normal = new Vec3(Float(planes, p), Float(planes, p + 4), Float(planes, p + 8));
                 if (entity is not null) normal = PropCollision.Rotate(normal, angles);
+                var lightmap = ReadLightmap(face, lighting, luxels);
                 var flat = new BspFace(vertices, uvs, normal, materials(info),
-                    new Vec3(Float(data, 0), Float(data, 4), Float(data, 8)), entity);
+                    new Vec3(Float(data, 0), Float(data, 4), Float(data, 8)), entity,
+                    Light: lightmap is null ? null : lightmap.Samples.Aggregate((a, b) => a + b) / lightmap.Samples.Length,
+                    Lightmap: lightmap);
                 if (displacement < 0) result.Add(flat);
                 else if (n == 4)
                 {
@@ -99,11 +132,14 @@ public sealed partial class Bsp
         var size = (1 << power) + 1;
         var points = new Vec3[size * size];
         var uvs = new (double U, double V)[size * size];
+        // A displacement's lightmap is a grid over its four corners, not a projection.
+        var luxels = new (double S, double T)[size * size];
         for (var i = 0; i < size; i++)
             for (var j = 0; j < size; j++)
             {
                 double a = (double)i / (size - 1), b = (double)j / (size - 1);
                 var at = i * size + j;
+                if (face.Lightmap is { } grid) luxels[at] = (b * (grid.Width - 1), a * (grid.Height - 1));
                 var v = (firstVertex + at) * 20;
                 var offset = new Vec3(Float(verts, v), Float(verts, v + 4), Float(verts, v + 8)) * Float(verts, v + 12);
                 var left = c[0] + (c[1] - c[0]) * a;
@@ -140,6 +176,7 @@ public sealed partial class Bsp
 
         return [.. triangles.Where(x => Area(x).Length > 1e-6).Select(x => face with
         {
+            Lightmap = face.Lightmap is { } m ? m with { At = [.. x.Select(i => luxels[i])] } : null,
             Solid = solid,
             Vertices = [.. x.Select(i => points[i])],
             Uvs = [.. x.Select(i => uvs[i])],

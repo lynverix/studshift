@@ -7,7 +7,12 @@ namespace Studshift.Core.Formats;
 public readonly record struct MdlVertex(Vec3 Position, Vec3 Normal, double U, double V);
 
 /// <summary>Triangles using one material slot. Indices are clockwise seen from the front, as stored.</summary>
-public sealed record MdlMesh(int Material, List<int> Indices);
+public sealed record MdlMesh(int Material, List<int> Indices)
+{
+    /// <summary>For each index, its place in the mesh's hardware vertex list, which prop lighting is stored by.</summary>
+    public List<int> Hardware { get; init; } = [];
+    public int HardwareCount { get; init; }
+}
 
 /// <summary>
 /// The most detailed level of a studio model in its reference pose: .mdl (structure and materials),
@@ -81,6 +86,8 @@ public sealed record Mdl(
                 var meshVertex = firstVertex + Int(mdl, mesh + 12);
                 var stripMesh = lod + Int(vtx, lod + 4) + m * 9;
                 var indices = new List<int>();
+                var hardware = new List<int>();
+                var before = 0;
                 for (var g = 0; g < Int(vtx, stripMesh); g++)
                 {
                     var group = stripMesh + Int(vtx, stripMesh + 4) + g * 25;
@@ -92,10 +99,12 @@ public sealed record Mdl(
                         var index = meshVertex + (ushort)Short(vtx, vertexAt + local * 9 + 4);
                         if (index >= vertices.Count) throw new InvalidDataException("Vertex index out of range.");
                         indices.Add(index);
+                        hardware.Add(before + local);
                     }
+                    before += Int(vtx, group);
                 }
                 if (indices.Count % 3 != 0) throw new InvalidDataException("Triangle strips are not supported.");
-                meshes.Add(new MdlMesh(Int(mdl, mesh), indices));
+                meshes.Add(new MdlMesh(Int(mdl, mesh), indices) { Hardware = hardware, HardwareCount = before });
             }
         }
         return new Mdl(vertices, meshes, textures, directories, skins);

@@ -1,0 +1,106 @@
+using Studshift.Core.Formats;
+using Studshift.Core.Geometry;
+using Studshift.Core.Roblox;
+
+namespace Studshift.Tests;
+
+public class SkyRoomTests
+{
+    private static byte[] Bytes(Action<BinaryWriter> write)
+    {
+        var stream = new MemoryStream();
+        write(new BinaryWriter(stream));
+        return stream.ToArray();
+    }
+
+    /// <summary>Two leaves on one side of x = 0 and a third, with a sky floor, on the other.</summary>
+    private static Bsp Map(bool connected, int flags, string entities = "")
+    {
+        var lumps = new Dictionary<int, byte[]>
+        {
+            [0] = System.Text.Encoding.UTF8.GetBytes(entities + "\0"),
+            [1] = Bytes(w => { foreach (var v in new float[] { 1, 0, 0, 0 }) w.Write(v); w.Write(0);
+                foreach (var v in new float[] { 0, 0, 1, 0 }) w.Write(v); w.Write(2); }),
+            [3] = Bytes(w => { foreach (var v in new float[] { 64, 64, 0, 64, 128, 0, 128, 128, 0, 128, 64, 0 }) w.Write(v); }),
+            [4] = Bytes(w =>
+            {
+                w.Write(3);
+                for (var c = 0; c < 3; c++) { w.Write(28 + c); w.Write(28 + c); }
+                w.Write((byte)0b011); w.Write((byte)0b011); w.Write((byte)(connected ? 0b111 : 0b100));
+            }),
+            [5] = Bytes(w => { w.Write(0); w.Write(-3); w.Write(-1); w.Write(new byte[20]); }),
+            [6] = Bytes(w => { w.Write(new byte[64]); w.Write(flags); w.Write(0); }),
+            [7] = Bytes(w =>
+            {
+                w.Write((ushort)1); w.Write((ushort)0); w.Write(0); w.Write((short)4); w.Write((short)0); w.Write((short)-1);
+                w.Write(new byte[42]);
+            }),
+            [10] = Bytes(w =>
+            {
+                foreach (var (cluster, low, high) in new[] { (0, -512, -256), (1, -256, 0), (2, 0, 256) })
+                {
+                    w.Write(0); w.Write((short)cluster); w.Write((short)0);
+                    foreach (var v in new[] { low, 0, 0, high, 256, 256 }) w.Write((short)v);
+                    w.Write(new byte[12]);
+                }
+            }),
+            [12] = Bytes(w => { foreach (var v in new ushort[] { 0, 1, 1, 2, 2, 3, 3, 0 }) w.Write(v); }),
+            [13] = Bytes(w => { foreach (var v in new[] { 0, 1, 2, 3 }) w.Write(v); }),
+            [14] = Bytes(w => { w.Write(new byte[40]); w.Write(0); w.Write(1); }),
+        };
+        var body = new MemoryStream();
+        return Bsp.Parse(Bytes(w =>
+        {
+            w.Write("VBSP"u8);
+            w.Write(20);
+            for (var i = 0; i < 64; i++)
+            {
+                var data = lumps.GetValueOrDefault(i) ?? [];
+                w.Write(1036 + (int)body.Length);
+                w.Write(data.Length);
+                w.Write(i == 10 ? 1 : 0);
+                w.Write(0);
+                body.Write(data);
+            }
+            w.Write(0);
+            w.Write(body.ToArray());
+        }));
+    }
+
+    [Fact]
+    public void ASealedAreaWithSkyWallsIsARoom()
+    {
+        var room = Assert.Single(Map(connected: false, flags: 4).SkyRooms());
+        Assert.Equal(new SkyRoom(new Vec3(0, 0, 0), new Vec3(256, 256, 256)), room);
+    }
+
+    [Fact]
+    public void TheAreaAroundASkyCameraIsSceneryAndNotARoom()
+    {
+        var map = Map(connected: false, flags: 4, "{ \"classname\" \"sky_camera\" \"origin\" \"100 100 100\" \"scale\" \"32\" }");
+        var scenery = map.Scenery()!;
+        Assert.Empty(map.SkyRooms());
+        Assert.True(map.IsScenery(scenery, new Vec3(10, 10, 10)));
+        Assert.Equal(new Vec3(320, 0, -64), scenery.Enlarge(new Vec3(110, 100, 98)));
+        Assert.Null(Map(connected: false, flags: 4).Scenery());
+    }
+
+    [Theory]
+    [InlineData(true, 4)]
+    [InlineData(false, 0)]
+    public void AnAreaThatIsSeenOrHasNoSkyIsNotARoom(bool connected, int flags) =>
+        Assert.Empty(Map(connected, flags).SkyRooms());
+
+    [Fact]
+    public void OnlyMapsWithRoomsGetTheRoomScript()
+    {
+        static string Script(params double[][] rooms) => MapUpload.Script("m",
+            new UploadPlan([], []) { Textures = new Dictionary<string, UploadItem>(), Rooms = rooms }, new Dictionary<string, long>());
+
+        Assert.DoesNotContain("SkyRooms", Script());
+        var script = Script([1, 2, 3, 4.5, 5, 6]);
+        Assert.Contains("{ Vector3.new(1, 2, 3), Vector3.new(4.5, 5, 6) },", script);
+        Assert.Contains("RunContext.Client", script);
+        Assert.Contains("for room = 0, 1 do", script);
+    }
+}

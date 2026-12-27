@@ -31,6 +31,12 @@ public static class GameLocator
             .Where(IsCounterStrikeSource)
             .Distinct(StringComparer.OrdinalIgnoreCase)];
 
+    /// <summary>The csgo folder of an old CS:GO install. Counter-Strike 2 keeps its files in another format and place.</summary>
+    public static string? FindGlobalOffensive() =>
+        SteamRoots().Where(Directory.Exists).SelectMany(Libraries)
+            .SelectMany(l => new[] { "Counter-Strike Global Offensive", "csgo legacy" }.Select(n => Path.Combine(l, "steamapps", "common", n, "csgo")))
+            .FirstOrDefault(d => File.Exists(Path.Combine(d, "pak01_dir.vpk")));
+
     public static bool IsCounterStrikeSource(string root) => File.Exists(Path.Combine(root, "cstrike", "gameinfo.txt"));
 
     /// <summary>Accepts the install root or its cstrike folder; falls back to auto-detection.</summary>

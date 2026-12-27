@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using Studshift.Core.Assets;
@@ -16,15 +17,17 @@ const string Usage = """
       map inspect <map.bsp|map.vmf>
       map decompile <map.bsp> --output <dir>
       studio-test --output <dir>
-      upload --visuals <dir> --output <dir> [--ask|--all|--open-use [--mesh-ids <id>,...] [--yes]] [--skip <text>[,<text>]] [--skip-file <file>] [--cache <file>] [--glass roblox|texture]
+      upload --visuals <dir> --output <dir> [--ask|--all|--open-use [--mesh-ids <id>,...] [--yes]] [--skip <text>[,<text>]] [--skip-file <file>] [--allow <text>[,<text>]] [--cache <file>] [--glass roblox|texture] [--no-scenery]
       visuals <map.bsp> --output <dir> [--scale <n>] [--game <dir>] [--assets <dir>] [--replace <dir>] [--overwrite]
       convert <map.bsp|map.vmf> --output <dir> [--scale 1/16|source2roblox|<n>[,<n>...]] [--game <dir>] [--assets <dir>] [--overwrite]
               [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting] [--xml]
 
-    visuals writes textured glTF meshes and every packed texture (see textures.html); nothing is uploaded.
-    --replace takes PNGs from <dir>, laid out like the textures folder, instead of the originals.
+    visuals writes textured glTF meshes and every packed texture (see textures.html); nothing is uploaded. --baked-light uses the map's own lightmaps (many more triangles).
+    --replace takes PNGs from <dir>, laid out like the textures folder, instead of the originals. Several folders are split by |.
+    --no-scenery leaves the 3D skybox scenery out of the upload.
     upload lists what it would send. --ask confirms (and can rename) each asset, --all sends everything; IDs are kept
     in <output>/uploads.json and reused. It writes finish.lua for the Studio command bar.
+    Pictures with a readable link or a QR code are held back (--allow sends them anyway). The check can miss.
     --open-use lets every game use the uploaded images and meshes (permanent, asks first).
     The key is read from the STUDSHIFT_ROBLOX_API_KEY environment variable.
     --scale sets studs per Hammer unit (default 1/16); list several to get one model per scale.
@@ -122,27 +125,48 @@ int Visuals(Arguments cli, string input)
     var transform = new CoordinateTransform(CoordinateTransform.ParseScale(cli.Option("scale") ?? "1/16"));
     var game = GameLocator.Resolve(cli.Option("game"));
     var extra = cli.Option("assets") is { } dir ? new[] { dir } : [];
-    var replace = cli.Option("replace");
+    var replace = cli.Option("replace")?.Split('|', StringSplitOptions.RemoveEmptyEntries) ?? [];
     var overwrite = cli.Flag("overwrite");
+    var baked = cli.Flag("baked-light");
+    var shadows = double.TryParse(cli.Option("shadows") ?? "1", CultureInfo.InvariantCulture, out var s) && s is >= 0.2 and <= 3
+        ? s : throw new UsageException("--shadows is a number from 0.2 to 3.");
+    var detail = int.TryParse(cli.Option("light-detail") ?? $"{BakedLight.UsualDetail}", out var d) && d is >= 1 and <= BakedLight.MostDetail
+        ? d : throw new UsageException($"--light-detail is a whole number from 1 to {BakedLight.MostDetail}.");
+    var geometryOnly = cli.Flag("geometry-only");
     cli.End();
-    if (replace != null && !Directory.Exists(replace)) throw new DirectoryNotFoundException($"Replacement folder not found: {replace}");
+    if (replace.FirstOrDefault(d => !Directory.Exists(d)) is { } absent) throw new DirectoryNotFoundException($"Replacement folder not found: {absent}");
 
     var bsp = Bsp.Parse(File.ReadAllBytes(input));
     var faces = bsp.Faces(out var displacements);
-    var output = OutputDirectory.Open(path, overwrite, replace is null ? [input, .. extra] : [input, replace, .. extra]);
+    var output = OutputDirectory.Open(path, overwrite, [input, .. replace, .. extra]);
     var pakfile = bsp.Pakfile;
-    using var assets = AssetFileSystem.ForCounterStrikeSource(game, extra, pakfile);
+    using var assets = AssetFileSystem.ForCounterStrikeSource(game, extra, pakfile, bsp.IsGlobalOffensive);
+    if (bsp.IsGlobalOffensive && extra.Length == 0 && GameLocator.FindGlobalOffensive() is null)
+        Console.WriteLine("This is a CS:GO map and that game was not found, so its own pictures and models will be missing.");
     var name = Path.GetFileNameWithoutExtension(input);
     var unread = new List<string>();
     var props = bsp.Props();
-    var models = PropVisuals.Load(props, assets, unread);
+    List<BspFace> distant = [];
+    List<PropModel> distantModels = [];
+    if (bsp.Scenery() is { } scenery)
+    {
+        distant = faces.Where(f => bsp.IsScenery(scenery, f.Vertices.Aggregate((a, b) => a + b) / f.Vertices.Count + f.Normal)).ToList();
+        faces = [.. faces.Except(distant, ReferenceEqualityComparer.Instance).Cast<BspFace>()];
+        var far = props.Where(p => bsp.IsScenery(scenery, p.Origin)).ToHashSet<BspProp>(ReferenceEqualityComparer.Instance);
+        props = [.. props.Where(p => !far.Contains(p))];
+        distantModels = PropVisuals.Load([.. far], assets, unread, baked);
+        distant = [.. distant.Select(f => f with { Vertices = [.. f.Vertices.Select(scenery.Enlarge)] }),
+            .. distantModels.SelectMany(m => m.Placed()).Select(f => f with { Vertices = [.. f.Vertices.Select(scenery.Enlarge)] })];
+    }
+    var models = PropVisuals.Load(props, assets, unread, baked);
     var entities = bsp.Entities();
     var overlays = bsp.Overlays();
     var unplaced = new List<string>();
     var decals = DecalExport.Faces(entities, faces, assets, unplaced);
     var sky = entities.FirstOrDefault(e => e.ClassName == "worldspawn")?.Get("skyname");
+    var rooms = bsp.SkyRooms();
     var report = VisualExport.Export(name, [.. faces, .. overlays, .. decals], displacements, assets, pakfile, transform, output,
-        replace, cancel.Token, models, sky);
+        replace, cancel.Token, models, sky, baked, shadows, rooms, distant, detail, geometryOnly);
 
     Console.WriteLine($"{report.Surfaces} surfaces, {report.Triangles} triangles in {report.Meshes.Count} meshes");
     Console.WriteLine($"{report.Textures.Count} textures ({report.Textures.Count(t => t.Replaced)} replaced); review textures.html before uploading anything");
@@ -151,6 +175,8 @@ int Visuals(Arguments cli, string input)
     Console.WriteLine($"{models.Sum(m => m.Places.Count)} of {props.Count} props, from {models.Count} models");
     if (displacements > 0) Console.WriteLine($"{displacements} displacement surfaces included.");
     Console.WriteLine($"{overlays.Count} overlays, {decals.Count} decals, {report.Sky?.Count ?? 0} of 6 sky pictures");
+    if (distant.Count > 0) Console.WriteLine($"3D skybox: {distant.Count} surfaces, {distantModels.Sum(m => m.Places.Count)} props");
+    if (rooms.Count > 0) Console.WriteLine($"{rooms.Count} separate sky rooms");
     unplaced.ForEach(m => Console.WriteLine($"Not applied: {m}"));
     Console.WriteLine("Nothing was uploaded.");
     Console.WriteLine(output.Root);
@@ -172,6 +198,10 @@ async Task<int> Upload(Arguments cli)
     var shared = cli.Option("cache");
     var renames = cli.Option("names") is { } nameFile ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(nameFile))! : [];
     var yes = cli.Flag("yes");
+    var scriptOnly = cli.Flag("script-only");
+    var allow = cli.Option("allow")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
+    var noCheck = cli.Flag("no-picture-check");
+    var scenery = !cli.Flag("no-scenery");
     var glass = cli.Option("glass")?.ToLowerInvariant() ?? "roblox";
     cli.End();
     if (ask && all) throw new UsageException("Choose --ask or --all.");
@@ -179,7 +209,7 @@ async Task<int> Upload(Arguments cli)
 
     var report = JsonSerializer.Deserialize<VisualReport>(File.ReadAllText(Path.Combine(visuals, "visuals.json")))!;
     var mapName = Path.GetFileNameWithoutExtension(Directory.GetFiles(visuals, "*.gltf").Single());
-    var plan = MapUpload.Plan(visuals, report, mapName, glass == "texture", skip);
+    var plan = MapUpload.Plan(visuals, report, mapName, glass == "texture", skip, scenery);
     var cacheFile = shared != null ? Path.GetFullPath(shared) : Path.Combine(Path.GetFullPath(path), "uploads.json");
     var ids = File.Exists(cacheFile) ? JsonSerializer.Deserialize<Dictionary<string, long>>(File.ReadAllText(cacheFile))! : [];
     var pending = plan.Items.Where(i => !ids.ContainsKey(i.Key)).ToList();
@@ -189,6 +219,13 @@ async Task<int> Upload(Arguments cli)
         + $"{plan.Items.Count() - pending.Count} already uploaded.");
     report.NotApplied?.ForEach(n => Console.WriteLine($"Not applied: {n}"));
     if (openUse) return await OpenUse(plan, ids, meshIds, yes);
+    if (scriptOnly)
+    {
+        OutputDirectory.Open(path, overwrite: true, visuals).Write("finish.lua", System.Text.Encoding.UTF8.GetBytes(MapUpload.Script(mapName, plan, ids)));
+        Console.WriteLine(pending.Count == 0 ? "Studio script updated, nothing new to upload."
+            : $"Studio script updated, but {pending.Count} assets are new: press Upload before running it.");
+        return 0;
+    }
     if (!ask && !all)
     {
         Console.WriteLine("Nothing was uploaded. Use --ask to choose each asset, or --all.");
@@ -197,6 +234,18 @@ async Task<int> Upload(Arguments cli)
 
     var output = OutputDirectory.Open(path, overwrite: true, visuals);
     var cache = shared is null ? output : OutputDirectory.Open(Path.GetDirectoryName(cacheFile)!, overwrite: true);
+    var images = pending.Where(i => i.AssetType == "Image").DistinctBy(i => i.Key).ToDictionary(i => i.Key, i => i.Data);
+    if (images.Count > 0 && !noCheck)
+    {
+        Console.WriteLine($"Checking {images.Count} pictures for links and QR codes...");
+        var flagged = Studshift.Core.Imaging.PictureCheck.Check(images);
+        pending.RemoveAll(i =>
+        {
+            if (!flagged.TryGetValue(i.Key, out var why) || allow.Any(a => i.Label.Contains(a, StringComparison.OrdinalIgnoreCase))) return false;
+            Console.WriteLine($"HELD BACK {i.Label}: {why}. Clean it, or if you have looked and it is fine, use --allow.");
+            return true;
+        });
+    }
     var failures = new List<string>();
     if (pending.Count > 0)
     {
@@ -390,6 +439,7 @@ async Task<int> Convert(Arguments cli, string input)
             throw new IOException($"{target.Resolve(name + Suffix(label) + extension)} already exists. Use --overwrite.");
 
     byte[]? pakfile = null;
+    var globalOffensive = false;
     string extracted;
     var sources = new Dictionary<string, int>();
     MapModel map;
@@ -401,6 +451,7 @@ async Task<int> Convert(Arguments cli, string input)
         var bytes = File.ReadAllBytes(input);
         var bsp = Bsp.Parse(bytes);
         pakfile = bsp.Pakfile;
+        globalOffensive = bsp.IsGlobalOffensive;
         // Compiled brushes are what the game collides with; the VMF supplies what the BSP lists elsewhere.
         map = bsp.ToMapModel(name);
         sources["BspBrushes"] = map.Brushes.Count;
@@ -415,7 +466,7 @@ async Task<int> Convert(Arguments cli, string input)
     var hasExtracted = Directory.Exists(extracted);
     sources["ExtractedFiles"] = hasExtracted ? Directory.GetFiles(extracted, "*", SearchOption.AllDirectories).Length : 0;
 
-    using var assets = AssetFileSystem.ForCounterStrikeSource(game, hasExtracted ? [extracted, .. extra] : extra, pakfile);
+    using var assets = AssetFileSystem.ForCounterStrikeSource(game, hasExtracted ? [extracted, .. extra] : extra, pakfile, globalOffensive);
     var water = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
     bool IsWater(string material)
     {
@@ -445,6 +496,11 @@ async Task<int> Convert(Arguments cli, string input)
             if (lights != null) root.Children.Add(lights);
             var (emitters, effects) = ParticleExport.Export(map, new CoordinateTransform(scale));
             if (emitters != null) root.Children.Add(emitters);
+            if (BeamExport.Export(map, new CoordinateTransform(scale)) is { } beams)
+            {
+                root.Children.Add(beams);
+                Console.WriteLine($"Beams: {beams.Children.Count}");
+            }
             Console.WriteLine($"Particles: {effects} map effects -> {emitters?.Children.Count ?? 0} emitters");
             Console.WriteLine($"Lights: {lamps} map lights -> {lights?.Children.Count ?? 0} Roblox lights");
         }
@@ -517,7 +573,7 @@ sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
 
 sealed class Arguments
 {
-    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "xml", "ask", "all", "open-use", "yes"];
+    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "xml", "ask", "all", "open-use", "yes", "no-picture-check", "baked-light", "geometry-only", "script-only"];
     private readonly Queue<string> _positional = new();
     private readonly Dictionary<string, string?> _options = new(StringComparer.OrdinalIgnoreCase);
 

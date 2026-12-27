@@ -34,6 +34,7 @@ public static class RobloxBinaryWriter
         new("CanCollide", Type.Bool, i => i.Part is null ? null : i.CanCollide),
         new("CastShadow", Type.Bool, i => i.Part is null ? null : false),
         new("Transparency", Type.Float, i => i.Part is null ? null : (float)i.Transparency),
+        new("Material", Type.Enum, i => i.Neon ? 288u : null, 256u),
         new("TopSurface", Type.Enum, i => i.Part is null ? null : 0u),
         new("BottomSurface", Type.Enum, i => i.Part is null ? null : 0u),
         new("Color3uint8", Type.Color3uint8, i => i.Part is null ? null : i.Color),

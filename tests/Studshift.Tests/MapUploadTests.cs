@@ -43,6 +43,22 @@ public class MapUploadTests
     }
 
     [Fact]
+    public void LeavingTheSceneryOutKeepsTheOtherFilesTheSame()
+    {
+        using var temp = new TempDir();
+        var (report, folder) = Fixture(temp, 3);
+        report.Meshes[2] = report.Meshes[2] with { Name = VisualExport.SceneryPrefix + "sand" };
+        File.WriteAllText(Path.Combine(folder, "m.gltf"), File.ReadAllText(Path.Combine(folder, "m.gltf")).Replace("m_2", VisualExport.SceneryPrefix + "sand"));
+
+        var with = MapUpload.Plan(folder, report, "m", texturedGlass: false);
+        var without = MapUpload.Plan(folder, report, "m", texturedGlass: false, scenery: false);
+
+        Assert.Equal([2, 1], with.Models.Select(m => m.Meshes.Count));
+        Assert.Equal(with.Models[0].Item.Key, Assert.Single(without.Models).Item.Key);
+        Assert.DoesNotContain("sky3d", MapUpload.Script("m", without, without.Items.ToDictionary(i => i.Key, _ => 1L)));
+    }
+
+    [Fact]
     public async Task UploadsSkipKnownAndDeclinedAssetsAndStopWhenAskedOrFailing()
     {
         var items = Enumerable.Range(0, 8).Select(i => new UploadItem("Image", $"{i}", "f", "image/png", [(byte)i])).ToList();
@@ -93,11 +109,11 @@ public class MapUploadTests
         Assert.Contains("missing == 0 and true", script);
         Assert.Contains("part.Size = size", script);
         // Parts that look alike share one SurfaceAppearance, so Studio builds one texture pack for them.
-        Assert.Contains("surfaces[key]:Clone().Parent = part", script);
+        Assert.Contains("local copy = surfaces[key]:Clone()", script);
         // The mesh IDs end up in the Studio log, for --open-use --mesh-ids.
         Assert.Contains("STUDSHIFT_MESHES", script);
         Assert.Contains("part.CFrame = origin * CFrame.new(x, y, z) * turn", script);
-        Assert.Contains("copy.CFrame = origin * CFrame.new(table.unpack(c)) * turn", script);
+        Assert.Contains("copy.CFrame = origin * CFrame.new(table.unpack(c, 1, 12)) * turn", script);
 
         ids.Remove(plan.Models[1].Item.Key);
         Assert.Contains("missing == 0 and false", MapUpload.Script("m", plan, ids));

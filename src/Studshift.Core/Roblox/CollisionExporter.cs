@@ -56,6 +56,8 @@ public static class CollisionExporter
         var warnings = map.Warnings.ToList();
 
         var doors = StrafesNetNaming.OpenedDoors(map);
+        var zones = naming is null ? [] : JoinZones(map, naming, transform, warnings);
+        var joined = new HashSet<MapEntity>(ReferenceEqualityComparer.Instance);
         foreach (var brush in map.Brushes)
         {
             cancel.ThrowIfCancellationRequested();
@@ -81,6 +83,13 @@ public static class CollisionExporter
             }
 
             var (kind, parts) = strategy(faces);
+            var whole = brush.Entity is { } owner ? zones.GetValueOrDefault(owner) : null;
+            if (whole != null && !joined.Add(brush.Entity!))
+            {
+                Count(skipped, "joined into one zone");
+                continue;
+            }
+            if (whole != null) parts = [whole];
             // Each piece of a split booster would boost again, and a zone should be one part: box those brushes.
             if (parts.Count > 1 && category == "Triggers" && naming != null && naming.TriggerName(brush.Entity) is null
                 && (naming.Zone(brush.Entity) ?? (object?)StrafesNetNaming.Boost(brush.Entity) ?? StrafesNetNaming.Launch(brush.Entity)) != null)
@@ -92,7 +101,7 @@ public static class CollisionExporter
                 invalid++;
                 continue;
             }
-            var reach = PartDecomposer.Protrusion(faces, parts);
+            var reach = whole != null ? 0 : PartDecomposer.Protrusion(faces, parts);
             protrusion = Math.Max(protrusion, reach);
             // Only the boxing above reaches this far: say so, because the trigger now fires outside its old shape.
             if (category == "Triggers" && reach > 1)
@@ -171,6 +180,7 @@ public static class CollisionExporter
                     Part = part, CanCollide = style.Collide, Transparency = showHidden ? style.Transparency : 1, Color = (style.R, style.G, style.B),
                 };
                 instance.Attributes.Add(new("Source_Destination", spawn.Source));
+                if (spawn.Place != null) instance.Attributes.Add(new("Studshift_Place", spawn.Place));
                 instance.Attributes.Add(new("Studshift_Guessed", spawn.Guessed ? "true" : "false"));
                 Folder("Spawns").Children.Add(instance);
             }
@@ -200,6 +210,57 @@ public static class CollisionExporter
         }
 
         static void Count(Dictionary<string, int> d, string key) => d[key] = d.GetValueOrDefault(key) + 1;
+    }
+
+    // StrafesNET expects one part per zone, so a trigger made of several brushes becomes the box around them,
+    // unless most of that box would be space the trigger neither covers nor surrounds.
+    private static Dictionary<MapEntity, RobloxPart> JoinZones(MapModel map, StrafesNetNaming naming, CoordinateTransform transform, List<string> warnings)
+    {
+        var boxes = new Dictionary<MapEntity, RobloxPart>(ReferenceEqualityComparer.Instance);
+        foreach (var group in map.Brushes.Where(b => naming.Zone(b.Entity) != null && naming.TriggerName(b.Entity) is null)
+            .GroupBy(b => b.Entity!, (IEqualityComparer<MapEntity>)ReferenceEqualityComparer.Instance))
+        {
+            var brushes = group.Select(b => BrushBuilder.Build([.. b.Sides.Select(s => s.Plane)])?.Select(transform.Apply).ToList()).OfType<List<Polygon>>().ToList();
+            if (brushes.Count < 2) continue;
+            var points = brushes.SelectMany(b => b).SelectMany(f => f.Vertices).ToList();
+            Vec3 low = new(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z)), high = new(points.Max(p => p.X), points.Max(p => p.Y), points.Max(p => p.Z));
+            var size = high - low;
+            var filled = Math.Max(brushes.Sum(Volume) / (size.X * size.Y * size.Z), Surrounded(brushes, low, size));
+            var name = naming.Zone(group.Key);
+            if (filled >= 0.5)
+                boxes[group.Key] = new RobloxPart(PartKind.Block, size, (low + high) / 2, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1));
+            warnings.Add(filled >= 0.5
+                ? $"{name} was {brushes.Count} brushes and is now one box around them; they cover or surround {filled * 100:0}% of it. Check its edges in game."
+                : $"{name} stays {brushes.Count} parts, because one box around them would be mostly empty. StrafesNET expects one part, so fix it by hand.");
+        }
+        return boxes;
+
+        // The share of the box, seen from above, that lies in the trigger or in the middle of a ring of it.
+        static double Surrounded(List<List<Polygon>> brushes, Vec3 low, Vec3 size)
+        {
+            const int Steps = 32;
+            var all = Enumerable.Range(0, Steps).ToList();
+            var heights = all.Select(i => low.Y + size.Y * (i + 0.5) / Steps).ToList();
+            var spans = brushes.Select(b => b.SelectMany(f => f.Vertices).Select(v => v.Y).ToList()).Select(y => (Low: y.Min(), High: y.Max())).ToList();
+            if (heights.Any(y => !spans.Any(b => b.Low <= y && y <= b.High))) return 0;
+            var solid = new bool[Steps, Steps];
+            for (var x = 0; x < Steps; x++)
+                for (var z = 0; z < Steps; z++)
+                {
+                    var (across, along) = (low.X + size.X * (x + 0.5) / Steps, low.Z + size.Z * (z + 0.5) / Steps);
+                    solid[x, z] = brushes.Any(b => heights.Any(y => b.All(f => f.Normal.Dot(new Vec3(across, y, along) - f.Vertices[0]) <= 0)));
+                }
+            return all.Sum(x => all.Count(z => solid[x, z]
+                || all.Any(i => i < x && solid[i, z]) && all.Any(i => i > x && solid[i, z])
+                && all.Any(i => i < z && solid[x, i]) && all.Any(i => i > z && solid[x, i]))) / (double)(Steps * Steps);
+        }
+
+        static double Volume(List<Polygon> faces)
+        {
+            var from = faces[0].Vertices[0];
+            return faces.Sum(f => Enumerable.Range(1, f.Vertices.Count - 2)
+                .Sum(i => Math.Abs((f.Vertices[0] - from).Dot((f.Vertices[i] - from).Cross(f.Vertices[i + 1] - from))) / 6));
+        }
     }
 
     // Clips, triggers, tool textures and effect volumes are not rendered by the game.

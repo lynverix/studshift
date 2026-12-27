@@ -32,7 +32,8 @@ Open Cloud key with read and write. Two modes: confirm each asset, or upload all
 `MapStart`/`MapFinish` and `Bonus#Start`/`Bonus#Finish` come from Momentum Mod timer triggers
 (track 0 = main run), CanCollide false. The `Bonus#Start` form follows the user's 2023 docs quote;
 StrafesNET's Rust loader uses `BonusStart#`, so verify in game. Maps without these triggers get a
-warning and no zones. Bonus spawns take any unused number: they are numbered after all others.
+warning and no zones. The lobby is Spawn0 and stage N is SpawnN.
+Bonus spawns take the unused numbers after all others.
 
 ## Visual output (`visuals`)
 glTF 2.0 with external PNGs (max 1024 px), coordinates in studs, at most 20,000 triangles per mesh.
@@ -50,6 +51,6 @@ read back (needs the `legacy-asset:manage` scope); `finish.lua` uses InsertServi
   matches Source `basevelocity`. An ordinary part with a velocity is an additive booster
   (`Booster::Velocity` in strafe-project, applied on touch); not in the quoted page.
 - `Trigger#`/`Teleport#` never send a player back to a lower spawn; `ForceTrigger#`/
-  `ForceTeleport#` do. Open question: whether to use the Force forms (Source always teleports).
+  `ForceTeleport#` do. Studshift uses `ForceTrigger#` for the lobby and near higher spawns; not play tested.
 - Others: `SpawnAt#`, `Platform`, `Jump#`, `Ladder`, `Bounce`, `Water`, `MapAnticheat`,
   `Button#`/`Interactive#` (scripts).

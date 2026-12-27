@@ -82,6 +82,21 @@ public class BinaryModelTests
         Assert.Contains("IsRunning", text);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheStudioScriptSetsLightingThenSavesLightingScript(bool baked)
+    {
+        var plan = new UploadPlan([], []) { Textures = new Dictionary<string, UploadItem>(), Baked = baked };
+        var script = MapUpload.Script("surf_x", plan, new Dictionary<string, long>());
+
+        var run = script.IndexOf("do -- run LightingScript", StringComparison.Ordinal);
+        var bake = script.IndexOf("do -- baked lighting", StringComparison.Ordinal);
+        var save = script.IndexOf("do -- save LightingScript", StringComparison.Ordinal);
+        Assert.True(run > 0 && save > run);
+        Assert.Equal(baked, bake > run && bake < save);
+    }
+
     [Fact]
     public void APlaceCanCarryTheMapsLighting()
     {

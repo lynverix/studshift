@@ -25,7 +25,8 @@ Unions are ruled out for collision (user, 2026-12-21). The user does not plan a 
 remaining questions are answered directly by the user.
 `CollisionExporter.Export` takes the strategy as a parameter. Current default:
 box → Part; right prism → WedgePart(s); mitred right-triangle prism → WedgeParts plus CornerWedges
-(one cut direction only); other convex brush → 0.01-stud shell, inset so nothing protrudes.
+(one cut direction only); other convex brush → 0.01-stud shell, inset so nothing protrudes. A ramp face
+with slanted ends is one block plus a wedge at each end, and slabs beside a ramp or floor stop short of it.
 
 | Option | Accuracy for convex brushes | Instances, de_dust2 | Uploads | Can Studshift write it offline | StrafesNET Rust loader |
 |---|---|---|---|---|---|

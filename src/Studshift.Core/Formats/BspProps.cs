@@ -5,7 +5,7 @@ using Studshift.Core.Geometry;
 namespace Studshift.Core.Formats;
 
 /// <summary>A model placed in the map. Origin is in Source units; angles are pitch, yaw, roll.</summary>
-public sealed record BspProp(string Model, Vec3 Origin, Vec3 Angles, int Skin);
+public sealed record BspProp(string Model, Vec3 Origin, Vec3 Angles, int Skin, int Lighting = -1);
 
 public sealed partial class Bsp
 {
@@ -59,7 +59,7 @@ public sealed partial class Bsp
             if (model >= names.Length) throw new InvalidDataException("A static prop names a model that is not listed.");
             props.Add(new BspProp(names[model],
                 new Vec3(Float(record, 0), Float(record, 4), Float(record, 8)),
-                new Vec3(Float(record, 12), Float(record, 16), Float(record, 20)), Int(record, 32)));
+                new Vec3(Float(record, 12), Float(record, 16), Float(record, 20)), Int(record, 32), i));
         }
     }
 }
