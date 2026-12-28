@@ -59,6 +59,18 @@ public class SpawnNamingTests
     }
 
     [Fact]
+    public void TriggersAreSortedIntoAFolderForEachCourse()
+    {
+        Hub();
+        var (root, _) = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map));
+        var folders = root.Children.Single(c => c.Name == "Triggers").Children.Where(c => c.ClassName == "Folder").ToList();
+
+        Assert.Equal(["Bonus1", "Bonus2", "Lobby", "Map", "Stage1", "Stage2"], folders.Select(f => f.Name).Order(StringComparer.Ordinal));
+        Assert.Contains("MapStart", folders.Single(f => f.Name == "Map").Children.Select(c => c.Name));
+        Assert.Contains("Bonus1Finish", folders.Single(f => f.Name == "Bonus1").Children.Select(c => c.Name));
+    }
+
+    [Fact]
     public void TheLobbyIsSpawnZeroAndEachStageHasItsOwnNumber()
     {
         Hub();
@@ -125,7 +137,7 @@ public class SpawnNamingTests
         Brush(zone, new Vec3(apart, 0, 0), 100);
 
         var (root, report) = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map));
-        var made = root.Children.Single(c => c.Name == "Triggers").Children;
+        var made = root.Triggers();
 
         Assert.Equal(Enumerable.Repeat("MapStart", parts), made.Select(p => p.Name));
         Assert.Contains(report.Warnings, w => w.StartsWith("MapStart") && w.Contains("2 "));
@@ -141,7 +153,7 @@ public class SpawnNamingTests
         _map.Entities[at] = new MapEntity([new("classname", "info_teleport_destination"), new("targetname", "tele1"), new("origin", "10060 0 0")]);
 
         var root = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map)).Root;
-        var start = root.Children.Single(c => c.Name == "Triggers").Children.Single(c => c.Name == "MapStart").Part!;
+        var start = root.Triggers().Single(c => c.Name == "MapStart").Part!;
 
         Assert.Equal(10060 / 16.0, start.Position.X, 6);
         // A thin slab standing where the floor would be, at the spawn's destination.
@@ -155,7 +167,7 @@ public class SpawnNamingTests
         Brush(null, new Vec3(10060, 0, -300), 100);
         _map.Brushes[^1] = _map.Brushes[^1] with { Contents = 1 };
         var lower = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map)).Root
-            .Children.Single(c => c.Name == "Triggers").Children.Single(c => c.Name == "MapStart").Part!;
+            .Triggers().Single(c => c.Name == "MapStart").Part!;
         Assert.Equal(-200 / 16.0 + 4, lower.Position.Y, 6);
     }
 
@@ -168,7 +180,7 @@ public class SpawnNamingTests
 
         var (root, _) = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map));
 
-        Assert.Equal(62.5, Assert.Single(root.Children.Single(c => c.Name == "Triggers").Children).Part!.Size.X, 6);
+        Assert.Equal(62.5, Assert.Single(root.Triggers()).Part!.Size.X, 6);
     }
 
     // A box round a finish that frames a pit would end the run in mid air above it. StrafesNET allows several finish parts.
@@ -181,7 +193,7 @@ public class SpawnNamingTests
         Brush(zone, new Vec3(apart, 0, 0), 100);
 
         var (root, _) = CollisionExporter.Export(_map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(_map));
-        var made = root.Children.Single(c => c.Name == "Triggers").Children;
+        var made = root.Triggers();
 
         Assert.Equal(["MapFinish", "MapFinish"], made.Select(p => p.Name));
         Assert.All(made, p => Assert.Equal(12.5, p.Part!.Size.X, 6));

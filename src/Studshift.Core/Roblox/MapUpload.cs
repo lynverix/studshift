@@ -215,11 +215,6 @@ public static class MapUpload
 
             local function pour()
             	if #water == 0 or current < 0 then return end
-            	-- White and clear, because far-off water is drawn solid in this colour.
-            	terrain.WaterColor = Color3.new(1, 1, 1)
-            	terrain.WaterTransparency = 1
-            	-- Reflections put the blue of the sky on it.
-            	terrain.WaterReflectance = 0
             	for _, box in water do
             		if find(box[1].Position) ~= current then fill(box, Enum.Material.Air) end
             	end

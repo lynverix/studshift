@@ -125,7 +125,7 @@ public class SkyRoomTests
         // The water list is read from the parts when the Studio script runs.
         Assert.Contains("p.Name == \"TerrainWater\"", script);
         Assert.Contains("--WATER--", script);
-        Assert.Contains("terrain.WaterColor = Color3.new(1, 1, 1)", script);
+        Assert.DoesNotContain("terrain.WaterColor", script);
         Assert.Contains("RunContext.Client", script);
         Assert.Contains("for room = 0, 1 do", script);
     }

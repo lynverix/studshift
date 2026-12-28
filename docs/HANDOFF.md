@@ -2,7 +2,18 @@
 
 ## Start here (latest; overrides anything older below)
 
-### Fewer collision parts, 2026-12-27 (built and tested, not yet seen in Roblox, not committed)
+### Water settings, 2026-12-28 (tests pass 245, 2 skipped; new exe published; not committed)
+`SkyRooms` no longer sets water colour, transparency or reflectance: `TerrainWaterScript` is the only place, so the user can
+edit it. Its colour is their Color3.fromRGB(66, 94, 118), reflectance 0. They want settings easy to find and edit.
+
+### Trigger folders, 2026-12-28 (tests pass 245, 2 skipped; not seen in Roblox; not committed)
+`Triggers` now has a folder per course (`Map`, `Bonus#`, `Stage#`, `Lobby`): its start and finish, and the Trigger# that
+lead to its spawn. The user confirmed the fewer-parts build in game (load about 10 s to 3 s) and the alt account is dealt with.
+Beam water test scrapped by the user (2026-12-28). Terrain water stays; surf_me played fine.
+2026-12-28: pushed to https://github.com/lynverix/studshift (public, user's choice); `master` tracks origin.
+Next: surf_shodan, built with no manual fixes, to find and then add what is unsupported.
+
+### Fewer collision parts, 2026-12-27 (committed f6c2305)
 surf_me 42,745 to 24,942 parts. Looser angles for rounded brushes (within 0.01 studs); regular prisms as strips;
 upright pillars of 12+ sides as one cylinder (within 0.15 studs; the user asked for built-in shapes, so cylinders are now
 allowed; StrafesNET's source builds them as 24-gons); `HiddenFaces` drops brushes and shell faces buried in other solid

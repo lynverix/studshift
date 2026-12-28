@@ -1,10 +1,10 @@
 local Terrain = workspace.Terrain
 
-Terrain.WaterColor=Color3.new(0.3, 0.5, 1)
+Terrain.WaterColor=Color3.fromRGB(66, 94, 118)
 Terrain.WaterWaveSize=0.5
 Terrain.WaterWaveSpeed=30
 Terrain.WaterTransparency=1
-Terrain.WaterReflectance=0.75
+Terrain.WaterReflectance=0
 
 local CylinderFixCFrame=CFrame.new(0,0,0, 0,-1,0, 1,0,0, 0,0,1)
 

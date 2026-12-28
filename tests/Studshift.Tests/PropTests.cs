@@ -86,7 +86,9 @@ public class PropTests
         var naming = StrafesNetNaming.Plan(map);
         Assert.Equal(2, naming.Mapping["b2_tele"]);
         var (root, _) = CollisionExporter.Export(map, new CoordinateTransform(1.0 / 16), naming: naming);
-        var triggers = root.Children.Single(f => f.Name == "Triggers").Children;
+        var folders = root.Children.Single(f => f.Name == "Triggers").Children;
+        Assert.Equal(["Map", "Bonus2"], folders.Select(f => f.Name));
+        var triggers = folders.SelectMany(f => f.Children).ToList();
         Assert.Equal(["MapStart", "MapFinish", "Bonus2Start", "Bonus2Finish", "Trigger2"], triggers.Select(t => t.Name));
         Assert.All(triggers, t => Assert.False(t.CanCollide));
     }

@@ -1,3 +1,4 @@
+using Studshift.Core.Roblox;
 using System.Diagnostics;
 using System.Text;
 using Studshift.Core.Assets;
@@ -91,4 +92,11 @@ public static class Fixtures
         + Side("(64 64 64) (-64 64 64) (-64 64 -64)", material)
         + Side("(64 -64 -64) (-64 -64 -64) (-64 -64 64)", material)
         + "} }";
+}
+
+public static class Models
+{
+    /// <summary>Everything in the Triggers folder, whichever course folder it is in.</summary>
+    public static List<RobloxInstance> Triggers(this RobloxInstance root) =>
+        [.. root.Children.Single(c => c.Name == "Triggers").Children.SelectMany(c => c.ClassName == "Folder" ? c.Children : [c])];
 }

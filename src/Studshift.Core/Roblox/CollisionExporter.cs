@@ -219,6 +219,7 @@ public static class CollisionExporter
                 Folder("Spawns").Children.Add(instance);
             }
             CenterStarts(folders.Values, naming, transform, solids);
+            if (folders.TryGetValue("Triggers", out var triggers)) GroupByCourse(triggers, naming);
             warnings.AddRange(naming.Warnings);
             var borderline = map.Brushes.Count(StrafesNetNaming.IsBorderline);
             if (borderline > 0)
@@ -351,6 +352,33 @@ public static class CollisionExporter
 
         static double Half(double at, double low, double high, double facing) =>
             facing > 0.5 ? high - at : facing < -0.5 ? at - low : Math.Max(at - low, high - at);
+    }
+
+    // A folder for each course inside Triggers: its start and finish, and the triggers that lead to its spawn.
+    private static void GroupByCourse(RobloxInstance triggers, StrafesNetNaming naming)
+    {
+        var groups = new Dictionary<string, RobloxInstance>();
+        foreach (var child in triggers.Children.ToList())
+        {
+            // A brush of several parts is a model, and its parts carry the name.
+            var name = child.Part != null ? child.Name : child.Children[0].Name;
+            if (Course(name) is not { } course) continue;
+            triggers.Children.Remove(child);
+            if (!groups.TryGetValue(course, out var group)) groups[course] = group = new RobloxInstance("Folder", course);
+            group.Children.Add(child);
+        }
+        triggers.Children.AddRange(groups.Values);
+
+        string? Course(string name)
+        {
+            if (name is "MapStart" or "MapFinish") return "Map";
+            if (name.StartsWith("Bonus", StringComparison.Ordinal))
+                return name.EndsWith("Start", StringComparison.Ordinal) ? name[..^"Start".Length] : name[..^"Finish".Length];
+            var spawn = naming.Spawns.FirstOrDefault(s => name == $"Trigger{s.Number}" || name == $"ForceTrigger{s.Number}");
+            if (spawn is null) return null;
+            // "stage 3" becomes Stage3.
+            return spawn.Place is { } place ? char.ToUpperInvariant(place[0]) + place[1..].Replace(" ", "") : $"To spawn {spawn.Number}";
+        }
     }
 
     // Clips, triggers, tool textures and effect volumes are not rendered by the game.

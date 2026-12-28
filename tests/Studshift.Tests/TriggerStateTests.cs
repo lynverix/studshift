@@ -53,7 +53,7 @@ public class TriggerStateTests
         map.Brushes.Add(new MapBrush(1, [.. box.Select(p => new MapSide(p, ""))], 0, booster));
 
         var (root, _) = CollisionExporter.Export(map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(map));
-        var part = Assert.Single(root.Children.Single(c => c.Name == "Triggers").Children);
+        var part = Assert.Single(root.Triggers());
 
         Assert.Equal(pad, part.CanCollide);
         Assert.Equal((pad ? 200 + StrafesNetNaming.JumpSpeed : 200) / 16, part.Velocity!.Value.Y, 6);
@@ -66,7 +66,7 @@ public class TriggerStateTests
         Assert.Equal(new Vec3(0, 0, 320), StrafesNetNaming.Boost(booster));
 
         var (root, _) = CollisionExporter.Export(map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(map));
-        var parts = root.Children.Single(c => c.Name == "Triggers").Children;
+        var parts = root.Triggers();
         var pad = Assert.Single(parts, p => p.Velocity != null);
         Assert.Equal(("Booster", new Vec3(0, 20, 0)), (pad.Name, pad.Velocity));
         Assert.Single(parts, p => p.Attributes.Any(a => a.Key == "Studshift_Conditional"));

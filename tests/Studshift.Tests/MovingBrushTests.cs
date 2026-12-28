@@ -58,7 +58,7 @@ public class MovingBrushTests
 
         var (root, _) = CollisionExporter.Export(map, new CoordinateTransform(1.0 / 16), naming: StrafesNetNaming.Plan(map));
 
-        Assert.Equal("Booster", Assert.Single(root.Children.Single(f => f.Name == "Triggers").Children).Name);
+        Assert.Equal("Booster", Assert.Single(root.Triggers()).Name);
     }
 
     [Fact]

@@ -46,7 +46,7 @@ says otherwise. "real" means tested against installed CS:S content.
 | 9.3 | `.rbxmx` writer and `convert` (collision, Attributes, no scripts) | 9.1, 9.2 | Opens in Studio; ramps match | unit, Studio | Completed (user played surf_nova) |
 | 9.7 | Per-map scale, several scales per run, default 1/16 | 9.3 | One model and report per scale | real | Completed |
 | 9.6 | Opt-in StrafesNET names (Surf, Trigger#, Spawn#) with editable spawns.json; no scripts | 9.3 | Names correct on a permitted surf map | unit, real | Completed (user: bonuses work); stage, lobby and bonus numbering reworked, awaiting user check |
-| 9.4 | Precise/Balanced/Optimized modes, safe merging | 9.3 | Fewer parts, no surface change in Precise | unit | Planned |
+| 9.4 | Precise/Balanced/Optimized modes, safe merging | 9.3 | Fewer parts, no surface change in Precise | unit | Partial (no modes; hidden faces, cylinders and merging; surf_me 42,745 to 24,942 parts) |
 | 9.5 | Displacement and model collision | 8.3, 11.4 | Within measured tolerance | real | Partial (displacement and prop .phy collision; user confirmed terrain on surf_nova; tolerance not measured) |
 | **P10 Visual export** |||||
 | 10.1 | glTF chunk writer, material grouping, 20k-triangle split | 8.2, 4.3, 5.1 | Imports in Studio aligned with collision | unit, Studio | Partial (textured maps confirmed by the user in game) |
