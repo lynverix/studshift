@@ -2,23 +2,30 @@ using Studshift.Core.Geometry;
 
 namespace Studshift.Core.Roblox;
 
-public enum PartKind { Block, Wedge, CornerWedge }
+public enum PartKind { Block, Wedge, CornerWedge, Cylinder }
 
-/// <summary>A Part, WedgePart or CornerWedgePart in studs. X, Y, Z are the CFrame's unit axes.</summary>
+/// <summary>A Part, WedgePart, CornerWedgePart or cylinder Part (its length along X) in studs. X, Y, Z are the CFrame's unit axes.</summary>
 public sealed record RobloxPart(PartKind Kind, Vec3 Size, Vec3 Position, Vec3 X, Vec3 Y, Vec3 Z)
 {
+    /// <summary>Points round both ends of a cylinder. Its <see cref="Corners"/> are those of the box round it.</summary>
+    public IEnumerable<Vec3> Rim() =>
+        from end in new[] { -0.5, 0.5 }
+        from step in Enumerable.Range(0, 24)
+        let angle = step * Math.PI / 12
+        select Position + X * (Size.X * end) + Y * (Math.Cos(angle) * Size.Y / 2) + Z * (Math.Sin(angle) * Size.Z / 2);
+
     public IEnumerable<Vec3> Corners()
     {
         foreach (var sx in new[] { -0.5, 0.5 })
             foreach (var sy in new[] { -0.5, 0.5 })
                 foreach (var sz in new[] { -0.5, 0.5 })
                     // A wedge has no top-front edge; a corner wedge's only top vertex is at +X, -Z.
-                    if (Kind == PartKind.Block || sy < 0 || (Kind == PartKind.Wedge ? sz > 0 : sx > 0 && sz < 0))
+                    if (Kind is PartKind.Block or PartKind.Cylinder || sy < 0 || (Kind == PartKind.Wedge ? sz > 0 : sx > 0 && sz < 0))
                         yield return Position + X * (Size.X * sx) + Y * (Size.Y * sy) + Z * (Size.Z * sz);
     }
 }
 
-public enum Decomposition { Box, Wedge, Prism, Mitred, Shell }
+public enum Decomposition { Box, Wedge, Prism, Mitred, Shell, Cylinder }
 
 public static class PartDecomposer
 {
@@ -26,29 +33,90 @@ public static class PartDecomposer
     private const double MinSize = 0.001;
     private const double AngleTolerance = 1e-5;
     private const double LengthTolerance = 1e-4;
+    // Decompiled brushes are rounded to a hundredth of a unit, which leaves square faces very slightly out of square.
+    private const double RoundedAngle = 2e-3, RoundedLength = 0.01;
+    // How far the side of a cylinder may be from the many-sided pillar it stands for, in studs.
+    private const double CylinderError = 0.15;
 
     public static (Decomposition Kind, List<RobloxPart> Parts) Decompose(IReadOnlyList<Polygon> faces)
     {
-        if (TryBox(faces) is { } box) return (Decomposition.Box, [box]);
+        var best = Filled(faces, AngleTolerance)
+            ?? (TryMitred(faces) is { } mitred ? (Decomposition.Mitred, mitred) : (Decomposition.Shell, Shell(faces)));
+        // A rounded brush can fail the exact tests and end up in many more parts than its shape needs.
+        return best.Parts.Count > 1 && Filled(faces, RoundedAngle) is { } close && close.Parts.Count < best.Parts.Count ? close : best;
+    }
 
-        var parts = new List<RobloxPart>();
-        // Right prisms (two parallel end caps, all other faces perpendicular to them) can be filled solid.
+    // A brush that can be filled solid: a box, or a right prism (two parallel end caps, all other faces perpendicular
+    // to them). With more than the exact slack, only parts that stay true to the brush count.
+    private static (Decomposition Kind, List<RobloxPart> Parts)? Filled(IReadOnlyList<Polygon> faces, double slack)
+    {
+        var rounded = slack > AngleTolerance;
+        var opposite = -1 + Math.Max(1e-9, slack * slack);
+        if (TryBox(faces, slack) is { } box && (!rounded || Fits(faces, [box]))) return (Decomposition.Box, [box]);
+
+        (Decomposition, List<RobloxPart>)? best = null;
         var vertices = faces.SelectMany(f => f.Vertices).ToList();
         foreach (var end in faces.Where(f => f.Vertices.Count + 2 == faces.Count).OrderBy(f => f.Vertices.Count))
         {
             var u = end.Normal;
-            if (!faces.Any(o => o.Normal.Dot(u) < -1 + 1e-9 && o.Vertices.Count == end.Vertices.Count)
-                || faces.Count(f => Math.Abs(f.Normal.Dot(u)) < AngleTolerance) != end.Vertices.Count)
+            if (!faces.Any(o => o.Normal.Dot(u) < opposite && o.Vertices.Count == end.Vertices.Count)
+                || faces.Count(f => Math.Abs(f.Normal.Dot(u)) < slack) != end.Vertices.Count)
                 continue;
             var depth = end.Vertices[0].Dot(u) - vertices.Min(v => v.Dot(u));
+            if (Cylinder(end.Vertices, u, depth) is { } pillar) return (Decomposition.Cylinder, [pillar]);
+            var parts = new List<RobloxPart>();
             // A cut that ends on a side splits that side in two, so ramps and floors are cut last.
             AddFace(parts, end.Vertices, u, depth, (a, b) => faces.Any(f => Ridden(f)
-                && Math.Abs(f.Normal.Dot(a - f.Vertices[0])) < LengthTolerance && Math.Abs(f.Normal.Dot(b - f.Vertices[0])) < LengthTolerance));
-            return (parts.Count == 1 ? Decomposition.Wedge : Decomposition.Prism, parts);
+                && Math.Abs(f.Normal.Dot(a - f.Vertices[0])) < LengthTolerance && Math.Abs(f.Normal.Dot(b - f.Vertices[0])) < LengthTolerance), slack);
+            if (Strips(end.Vertices, u, depth, slack) is { } strips && strips.Count < parts.Count) parts = strips;
+            if (rounded && !Fits(faces, parts)) continue;
+            if (best is null || parts.Count < best.Value.Item2.Count) best = (parts.Count == 1 ? Decomposition.Wedge : Decomposition.Prism, parts);
+            if (!rounded) break;
         }
-
-        return TryMitred(faces) is { } mitred ? (Decomposition.Mitred, mitred) : (Decomposition.Shell, Shell(faces));
+        return best;
     }
+
+    // An upright pillar with many equal sides. Lying ones are left as they are, because players surf along their sides.
+    private static RobloxPart? Cylinder(IReadOnlyList<Vec3> outline, Vec3 normal, double depth)
+    {
+        if (outline.Count < 12 || Math.Abs(normal.Y) < 0.999) return null;
+        var centre = outline.Aggregate((a, b) => a + b) / outline.Count;
+        var corners = outline.Select(v => (v - centre).Length).ToList();
+        var sides = outline.Select((v, i) => ((v + outline[(i + 1) % outline.Count]) / 2 - centre).Length).ToList();
+        var (outer, inner) = (corners.Max(), sides.Min());
+        if ((outer - inner) / 2 > CylinderError || outer - corners.Min() > CylinderError || sides.Max() - inner > CylinderError) return null;
+        var (x, y) = (normal.Normalized(), (outline[0] - centre).Normalized());
+        return new RobloxPart(PartKind.Cylinder, new Vec3(depth, outer + inner, outer + inner), centre - x * (depth / 2), x, y, x.Cross(y));
+    }
+
+    // An outline whose opposite edges form rectangles, such as a regular polygon (pipes and pillars), is exactly covered
+    // by one block for each pair of edges, all crossing in the middle. Every outer face stays one part.
+    private static List<RobloxPart>? Strips(IReadOnlyList<Vec3> outline, Vec3 normal, double depth, double slack)
+    {
+        var (count, half) = (outline.Count, outline.Count / 2);
+        if (count < 6 || count % 2 != 0) return null;
+        var centre = outline.Aggregate((a, b) => a + b) / count;
+        var parts = new List<RobloxPart>();
+        for (var i = 0; i < half; i++)
+        {
+            if (((outline[i] + outline[i + half]) / 2 - centre).Length > RoundedLength
+                || Rectangle(new Polygon(normal, [outline[i], outline[i + 1], outline[i + half], outline[(i + half + 1) % count]]), depth, slack) is not { } block)
+                return null;
+            parts.Add(block);
+        }
+        return parts;
+    }
+
+    // Whether the parts stay inside the brush and reach all of its corners.
+    private static bool Fits(IReadOnlyList<Polygon> faces, List<RobloxPart> parts) =>
+        Protrusion(faces, parts) <= RoundedLength && faces.SelectMany(f => f.Vertices).All(v => parts.Any(p =>
+        {
+            var d = v - p.Position;
+            double x = d.Dot(p.X), y = d.Dot(p.Y), z = d.Dot(p.Z);
+            return Math.Abs(x) <= p.Size.X / 2 + RoundedLength && Math.Abs(y) <= p.Size.Y / 2 + RoundedLength
+                && Math.Abs(z) <= p.Size.Z / 2 + RoundedLength
+                && (p.Kind != PartKind.Wedge || y / p.Size.Y <= z / p.Size.Z + RoundedLength / Math.Min(p.Size.Y, p.Size.Z));
+        }));
 
     /// <summary>
     /// Thin slabs behind every face. No slab reaches outside the brush: next to an edge sharper than
@@ -56,11 +124,11 @@ public static class PartDecomposer
     /// Beside a ramp or floor the other slabs also stop short of its surface, because an edge that is level
     /// with it is one more seam to catch on.
     /// </summary>
-    public static List<RobloxPart> Shell(IReadOnlyList<Polygon> faces)
+    public static List<RobloxPart> Shell(IReadOnlyList<Polygon> faces, IReadOnlySet<Polygon>? hidden = null)
     {
         var parts = new List<RobloxPart>();
         var vertices = faces.SelectMany(f => f.Vertices).ToList();
-        foreach (var face in faces)
+        foreach (var face in faces.Where(f => hidden?.Contains(f) != true))
         {
             var depth = face.Vertices[0].Dot(face.Normal) - vertices.Min(v => v.Dot(face.Normal));
             var thickness = Math.Min(ShellThickness, depth);
@@ -81,9 +149,9 @@ public static class PartDecomposer
     private static bool Ridden(Polygon face) => face.Normal.Y > 0.05;
 
     // Fills a flat outline reaching `thickness` behind it, with as few seams as possible.
-    private static void AddFace(List<RobloxPart> parts, IReadOnlyList<Vec3> outline, Vec3 normal, double thickness, Func<Vec3, Vec3, bool>? keep = null)
+    private static void AddFace(List<RobloxPart> parts, IReadOnlyList<Vec3> outline, Vec3 normal, double thickness, Func<Vec3, Vec3, bool>? keep = null, double slack = AngleTolerance)
     {
-        if (Rectangle(new Polygon(normal, outline), thickness) is { } whole)
+        if (Rectangle(new Polygon(normal, outline), thickness, slack) is { } whole)
         {
             parts.Add(whole);
             return;
@@ -226,7 +294,7 @@ public static class PartDecomposer
             -left.Normalized(), y, back.Normalized()));
     }
 
-    private static RobloxPart? Rectangle(Polygon face, double thickness)
+    private static RobloxPart? Rectangle(Polygon face, double thickness, double slack = AngleTolerance)
     {
         var v = face.Vertices;
         if (v.Count != 4) return null;
@@ -234,7 +302,7 @@ public static class PartDecomposer
         {
             var a = v[(i + 1) % 4] - v[i];
             var b = v[(i + 3) % 4] - v[i];
-            if (Math.Abs(a.Dot(b)) > AngleTolerance * a.Length * b.Length) return null;
+            if (Math.Abs(a.Dot(b)) > slack * a.Length * b.Length) return null;
         }
         var y = v[1] - v[0];
         var z = v[3] - v[0];
@@ -280,20 +348,21 @@ public static class PartDecomposer
 
     /// <summary>Largest distance, in studs, that any part corner lies outside the source brush.</summary>
     public static double Protrusion(IReadOnlyList<Polygon> faces, IEnumerable<RobloxPart> parts) =>
-        parts.SelectMany(p => p.Corners())
+        parts.SelectMany(p => p.Kind == PartKind.Cylinder ? p.Rim() : p.Corners())
             .Select(c => faces.Max(f => f.Normal.Dot(c - f.Vertices[0])))
             .DefaultIfEmpty(0).Max(d => Math.Max(d, 0));
 
-    private static RobloxPart? TryBox(IReadOnlyList<Polygon> faces)
+    private static RobloxPart? TryBox(IReadOnlyList<Polygon> faces, double slack)
     {
         if (faces.Count != 6 || faces.Any(f => f.Vertices.Count != 4)) return null;
         var x = faces[0].Normal;
-        var y = faces.Select(f => f.Normal).FirstOrDefault(n => Math.Abs(n.Dot(x)) < AngleTolerance);
+        var y = faces.Select(f => f.Normal).FirstOrDefault(n => Math.Abs(n.Dot(x)) < slack);
         if (y == default) return null;
         var z = x.Cross(y).Normalized();
         y = z.Cross(x);
         Vec3[] axes = [x, y, z];
-        if (!axes.All(a => faces.Any(f => f.Normal.Normalized().Dot(a) > 1 - 1e-9) && faces.Any(f => f.Normal.Normalized().Dot(a) < -1 + 1e-9)))
+        var along = 1 - Math.Max(1e-9, slack * slack);
+        if (!axes.All(a => faces.Any(f => f.Normal.Normalized().Dot(a) > along) && faces.Any(f => f.Normal.Normalized().Dot(a) < -along)))
             return null;
 
         var vertices = faces.SelectMany(f => f.Vertices).ToList();

@@ -2,6 +2,14 @@
 
 ## Start here (latest; overrides anything older below)
 
+### Fewer collision parts, 2026-12-27 (built and tested, not yet seen in Roblox, not committed)
+surf_me 42,745 to 24,942 parts. Looser angles for rounded brushes (within 0.01 studs); regular prisms as strips;
+upright pillars of 12+ sides as one cylinder (within 0.15 studs; the user asked for built-in shapes, so cylinders are now
+allowed; StrafesNET's source builds them as 24-gons); `HiddenFaces` drops brushes and shell faces buried in other solid
+brushes; `PartMerger` joins touching blocks of equal cross-section (their Source_* attributes are those of one of them).
+A sampled check of 413,000 exposed points on surf_me's brushes found none missing. 244 tests pass, 2 skipped.
+Still possible: the 579 shell brushes, triggers, finish rings. The app preview draws cylinders as boxes.
+
 ### Skyboxes, 2026-12-27 (built and unit tested; not yet seen in Roblox)
 The user's four 13:1x screenshots: other stages showed above each stage, and the 3D skybox ground had holes.
 - **Cause 1:** `SkyRooms` kept only rooms whose bounds overlapped nothing, so most stages were not rooms. It now takes

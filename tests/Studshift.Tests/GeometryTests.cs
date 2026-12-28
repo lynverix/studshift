@@ -63,6 +63,51 @@ public class GeometryTests
         AssertFills(faces, parts);
     }
 
+    [Fact]
+    public void ARegularPrismIsOneBlockForEachPairOfSides()
+    {
+        var faces = Prism(6, [.. Enumerable.Range(0, 16).Select(i => (8 * Math.Cos(i * Math.PI / 8), 8 * Math.Sin(i * Math.PI / 8)))]);
+        var (kind, parts) = PartDecomposer.Decompose(faces);
+
+        Assert.Equal(Decomposition.Prism, kind);
+        Assert.Equal(8, parts.Count);
+        Assert.All(parts, p => Assert.Equal(PartKind.Block, p.Kind));
+        AssertFills(faces, parts);
+    }
+
+    [Fact]
+    public void AnUprightPillarIsOneCylinderAndALyingOneKeepsItsSides()
+    {
+        var lying = Prism(6, [.. Enumerable.Range(0, 16).Select(i => (8 * Math.Cos(i * Math.PI / 8), 8 * Math.Sin(i * Math.PI / 8)))]);
+        // The same prism with its axis turned from Z to Y.
+        List<Polygon> upright = [.. lying.Select(f => new Polygon(Turn(f.Normal), [.. f.Vertices.Select(Turn)]))];
+        static Vec3 Turn(Vec3 v) => new(v.X, v.Z, -v.Y);
+
+        var (kind, parts) = PartDecomposer.Decompose(upright);
+
+        Assert.Equal(Decomposition.Cylinder, kind);
+        var pillar = Assert.Single(parts);
+        Assert.Equal(6, pillar.Size.X, 6);
+        Assert.InRange(pillar.Size.Y, 16 * Math.Cos(Math.PI / 16), 16);
+        Assert.Equal(1, Math.Abs(pillar.X.Y), 6);
+        Assert.InRange(PartDecomposer.Protrusion(upright, parts), 0, 0.15);
+        Assert.Equal(8, PartDecomposer.Decompose(lying).Parts.Count);
+    }
+
+    [Fact]
+    public void ABoxLeftSlightlyOutOfSquareByRoundingIsStillOnePart()
+    {
+        var faces = BrushBuilder.Build(
+        [
+            new(new Vec3(1, 3e-5, 3e-5).Normalized(), 40), new(new Vec3(-1, 0, 0), 0), new(new Vec3(0, 1, 0), 8),
+            new(new Vec3(0, -1, 0), 0), new(new Vec3(0, 0, 1), 6), new(new Vec3(0, 0, -1), 0),
+        ])!;
+        var (_, parts) = PartDecomposer.Decompose(faces);
+
+        Assert.Single(parts);
+        Assert.True(PartDecomposer.Protrusion(faces, parts) <= 0.01);
+    }
+
     // Surf ramp: right-triangle cross-section in XY extruded along Z, with angled (mitred) ends.
     private static List<Polygon> Mitred(bool both) => BrushBuilder.Build(
     [

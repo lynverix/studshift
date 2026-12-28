@@ -59,6 +59,15 @@ public static class CollisionExporter
         var zones = naming is null ? [] : JoinZones(map, naming, transform, warnings);
         var joined = new HashSet<MapEntity>(ReferenceEqualityComparer.Instance);
         var solids = new List<List<Polygon>>();
+        // Brushes that are always there for players, to find what is buried in them.
+        var cover = new HiddenFaces();
+        var covering = new HashSet<MapBrush>(ReferenceEqualityComparer.Instance);
+        foreach (var brush in map.Brushes.Where(b => AlwaysSolid(b, isWater)))
+            if (BrushBuilder.Build([.. brush.Sides.Select(s => s.Plane)])?.Select(transform.Apply).ToList() is { } built)
+            {
+                cover.Add(brush, built);
+                covering.Add(brush);
+            }
         foreach (var brush in map.Brushes)
         {
             cancel.ThrowIfCancellationRequested();
@@ -115,6 +124,17 @@ public static class CollisionExporter
 
             var style = Styles[category];
             if (style.Collide) solids.Add(faces);
+            if (covering.Contains(brush))
+            {
+                var hidden = faces.Where(f => cover.Hides(f, brush)).ToHashSet<Polygon>(ReferenceEqualityComparer.Instance);
+                if (hidden.Count == faces.Count)
+                {
+                    Count(skipped, "inside other brushes");
+                    continue;
+                }
+                // Only a shell is made face by face. A filled brush needs all of its parts.
+                if (kind == Decomposition.Shell && hidden.Count > 0) parts = PartDecomposer.Shell(faces, hidden);
+            }
             var transparency = !showHidden && IsUndrawn(category, brush) ? 1 : style.Transparency;
             var boost = naming != null ? StrafesNetNaming.Boost(brush.Entity) : null;
             // StrafesNET boosts whoever enters a part that cannot be stood on, so a falling player would lose
@@ -127,7 +147,7 @@ public static class CollisionExporter
             var launch = naming != null ? StrafesNetNaming.Launch(brush.Entity) : null;
             RobloxInstance Make(RobloxPart p, string name) => new(ClassName(p), name)
             {
-                Part = p, CanCollide = pad || style.Collide, Transparency = transparency, Color = (style.R, style.G, style.B),
+                Part = p, Shape = p.Kind == PartKind.Cylinder ? 2 : null, CanCollide = pad || style.Collide, Transparency = transparency, Color = (style.R, style.G, style.B),
                 // StrafesNET treats a part with a velocity as a booster.
                 Velocity = (launch ?? boost) is { } speed ? transform.Point(speed) : null,
             };
@@ -170,6 +190,8 @@ public static class CollisionExporter
                 Count(categories, "Terrain");
             }
         }
+
+        partCount -= PartMerger.Merge(folders.Values);
 
         if (terrainWater && folders.ContainsKey("Water"))
         {
@@ -223,6 +245,13 @@ public static class CollisionExporter
         }
 
         static void Count(Dictionary<string, int> d, string key) => d[key] = d.GetValueOrDefault(key) + 1;
+    }
+
+    private static bool AlwaysSolid(MapBrush brush, Func<string, bool>? isWater)
+    {
+        var owner = brush.Entity?.ClassName.ToLowerInvariant();
+        return (owner is null or "func_detail" || owner.StartsWith("prop_", StringComparison.Ordinal)) && !brush.Sides.Any(s => s.Displacement)
+            && Classify(brush, isWater).Category is "Collision" or "Nodraw" or "Clips" or "Props" or "SkyShell";
     }
 
     // StrafesNET expects one start part per course, so a start made of several brushes becomes the box around them,
