@@ -2,6 +2,9 @@
 
 ## Start here (latest; overrides anything older below)
 
+README.md and docs/TUTORIAL.md added 2026-12-28; update them when the page or build changes. The user will test the
+blending and terrain changes in Studio later.
+
 ### Terrain blending and fewer terrain parts, 2026-12-28 (tests 265 pass, 2 skipped; new exe published; committed, not pushed)
 - Blending (`TextureBlend`): 4, 8 (default) or 16 steps (`--blend-steps`), with the in-between steps as separate
   pictures (default) or one shared grid per material (`--shared-blend`). Both are in the app page with warnings and a
