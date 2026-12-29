@@ -3,7 +3,7 @@
 Studshift turns a Counter-Strike: Source map into Roblox assets, mainly surf maps for the StrafesNET surf system.
 Only convert maps you have the creator's permission to convert.
 
-You give it a `.bsp`. You get:
+Give it a `.bsp` and you get:
 
 - collision made of ordinary Parts and wedges
 - textured meshes for the map and its props
@@ -38,7 +38,7 @@ installed.
 Run `studshift.exe`, or drop a `.bsp` onto it. A page opens in your browser. The [tutorial](docs/TUTORIAL.md) goes
 from a map file to a place in Studio.
 
-There is also a command line. Run `studshift --help` to see it.
+For the command line, run `studshift --help`.
 
 ## Limits
 

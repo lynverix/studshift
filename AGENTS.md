@@ -7,3 +7,4 @@
 - Tests are mandatory. No new major feature while defects or untested foundations remain.
 - Build and test: `dotnet test` with `%LOCALAPPDATA%\Microsoft\dotnet` on PATH.
 - Shell commands get truncated when long; write large files with the file tool.
+- Commit messages: all lowercase, short and plain. No Co-Authored-By or "Generated with" lines.

@@ -4,7 +4,7 @@ Build Studshift first (see the [README](../README.md)).
 
 ## 1. Make an upload key (once)
 
-Uploading is what gets the textures and meshes into Roblox. You can build and preview a map without a key.
+You need a key to upload textures and meshes to Roblox. Building and previewing a map work without one.
 
 1. In the Roblox Creator Dashboard, create an Open Cloud API key.
 2. Give it the **Assets** permission (read and write). For **Make Open Use**, also add **asset-permissions** (read and
@@ -34,7 +34,7 @@ Move around the preview with WASD, Q and E. Drag to turn, right drag to look aro
 
 Pick a scale at the top. The default is 1/16 (studs per Hammer unit).
 
-If the map blends ground textures, you can choose:
+If the map blends ground textures, you can change these:
 
 | Setting | Effect |
 |---|---|
