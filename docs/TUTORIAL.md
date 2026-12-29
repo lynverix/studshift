@@ -21,37 +21,21 @@ Only convert maps you have the creator's permission to convert.
 
 1. **Counter-Strike: Source**, through Steam. Studshift reads the game's textures and models from it.
 2. **Roblox Studio**, from the Roblox Creator Hub.
-3. The **.NET 10 SDK** (Windows x64), from <https://dotnet.microsoft.com/download/dotnet/10.0>. Pick the **SDK**, not
-   the Runtime. Run the installer and keep the default choices.
 
 ### Download Studshift
 
-1. Go to <https://github.com/lynverix/studshift>.
-2. Press the green **Code** button, then **Download ZIP**.
+1. Go to <https://github.com/lynverix/studshift/releases>.
+2. Under the newest release, open **Assets** and press the file whose name ends in `win-x64.zip`.
 3. In your Downloads folder, right click the ZIP and pick **Extract All**. Remember where the new folder is.
+4. Open the `studshift` folder inside it. `studshift.exe` is your program.
 
-### Build it
-
-1. Open the extracted folder in File Explorer. You are in the right place if you see folders named `scripts`, `src` and
-   `docs`.
-2. Click the address bar at the top, type `powershell` and press Enter. A PowerShell window opens in that folder.
-3. Copy this line, paste it into the window and press Enter. It downloads the map decompiler. Wait until you can type
-   again.
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\fetch-tools.ps1
-   ```
-
-4. Then do the same with this line. It builds Studshift and can take a few minutes.
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\publish.ps1
-   ```
-
-5. When it says `Built ...studshift.exe`, open the folder `dist`, then `studshift`. That is your program.
+The first time you run it, Windows may say it protected your PC, because the program is not signed. If you got the ZIP
+from the page above, press **More info**, then **Run anyway**.
 
 Keep `studshift.exe` and the `bspsrc` folder together. To move Studshift somewhere else, move the whole `studshift`
 folder.
+
+To build it from source instead, see the [README](../README.md#build-from-source).
 
 ## Part 2: choose which account uploads
 
@@ -212,8 +196,7 @@ Everything is then uploaded again to the new account.
 
 | Problem | Try |
 |---|---|
-| `dotnet` is not recognized | install the .NET 10 SDK, then close PowerShell and open it again |
-| "BSPSource was not found" | run the first build line again, or make sure the `bspsrc` folder is next to the exe |
+| "BSPSource was not found" | extract the whole ZIP again, and keep the `bspsrc` folder next to the exe |
 | **Upload** is greyed out | give Studshift the key, and tick the checked box in **Textures and VMTs** |
 | upload says the key is wrong or not allowed | check the permissions on the key, or make a new one |
 | models do not appear in Studio | sign Studio in to the account that made the key |

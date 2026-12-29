@@ -2,6 +2,10 @@
 
 ## Start here (latest; overrides anything older below)
 
+Pre-release v0.1.0-beta: `scripts/release.ps1 -Version <v>` makes `dist/studshift-<v>-win-x64.zip`. The user uploads
+it on GitHub (tick pre-release) after testing in Studio. The ZIP was run from a temp folder on this PC only; no other
+PC. README and tutorial link to the releases page, which is empty until then.
+
 Water of another color than blue (hue from the material's $fogcolor) now keeps that color, dark, for meshes and terrain
 water; blue water is unchanged, and grey fog gives the usual blue. Terrain water has one color, from the largest water.
 Tests 266 pass, 2 skipped. surf_joutsenlaulu (190 MB, builds: 1020 meshes) has brown water (fog 50 40 25); the user

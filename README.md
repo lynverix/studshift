@@ -18,9 +18,16 @@ map looks: lighting, showing one sky area at a time, and optional terrain water.
 - Windows
 - Counter-Strike: Source installed through Steam, for the stock textures and models
 - Roblox Studio
-- the .NET 10 SDK, to build Studshift from source
 
-## Build
+## Download
+
+Get the ZIP from the [releases page](https://github.com/lynverix/studshift/releases), extract it and run
+`studshift.exe`. It is an early beta. You do not need .NET or Java.
+
+## Build from source
+
+This is only needed if you do not use the download. It needs the .NET 10 SDK.
+
 
 ```powershell
 git clone https://github.com/lynverix/studshift
