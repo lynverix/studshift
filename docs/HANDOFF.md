@@ -48,7 +48,7 @@ Beam water test scrapped by the user (2026-12-28). Terrain water stays; surf_me 
 2026-12-28: pushed to https://github.com/lynverix/studshift (public, user's choice); `master` tracks origin.
 Next: surf_shodan, built with no manual fixes, to find and then add what is unsupported.
 
-### Fewer collision parts, 2026-12-27 (committed f6c2305)
+### Fewer collision parts, 2026-12-27 (committed 6a42af4)
 surf_me 42,745 to 24,942 parts. Looser angles for rounded brushes (within 0.01 studs); regular prisms as strips;
 upright pillars of 12+ sides as one cylinder (within 0.15 studs; the user asked for built-in shapes, so cylinders are now
 allowed; StrafesNET's source builds them as 24-gons); `HiddenFaces` drops brushes and shell faces buried in other solid
