@@ -26,7 +26,9 @@ public sealed record VisualReport(
     /// <summary>The tree that finds the sky room of a point (see SkyRoomTree), in studs.</summary>
     List<double[]>? RoomTree = null,
     /// <summary>For each sky room, how far down the 3D skybox goes to stay under it, in studs.</summary>
-    List<double>? RoomDrops = null, int Detail = BakedLight.UsualDetail);
+    List<double>? RoomDrops = null, int Detail = BakedLight.UsualDetail,
+    /// <summary>How many steps terrain blends were made in, and whether the mixes in between share one picture.</summary>
+    int BlendSteps = TextureBlend.UsualSteps, bool SharedBlend = false);
 
 /// <summary>
 /// Visual geometry as glTF with external PNG textures, in studs and Roblox axes. Nothing is uploaded.
@@ -119,7 +121,7 @@ public static class VisualExport
         CoordinateTransform transform, OutputDirectory output, IReadOnlyList<string>? replacements = null, CancellationToken cancel = default,
         IReadOnlyList<PropModel>? props = null, string? sky = null, bool baked = false, double shadows = 1,
         SkyRoomTree? rooms = null, IReadOnlyList<BspFace>? scenery = null, int detail = BakedLight.UsualDetail,
-        bool geometryOnly = false)
+        bool geometryOnly = false, int blendSteps = TextureBlend.UsualSteps, bool sharedBlend = false)
     {
         var textures = new Dictionary<string, VisualTexture>(StringComparer.OrdinalIgnoreCase);
         var missing = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -174,12 +176,15 @@ public static class VisualExport
             var (du, dv) = (Math.Floor(face.Uvs.Min(t => t.U)), Math.Floor(face.Uvs.Min(t => t.V)));
 
             var drawn = false;
-            foreach (var (part, level) in Levels(corners))
+            foreach (var (part, level) in Levels(corners, blendSteps))
             {
-            var shown = level == 0 ? look : look with { Texture = Step(face.Material, look.Terrain!, level) };
-            var name = level == 0 ? painted.ToLowerInvariant() : $"{painted.ToLowerInvariant()}|{level}";
-            var blocks = distant ? Blocks(part).Select(b => (b.Piece, Key: (name, b.X, b.Y, b.Z, room)))
-                : [(part, level == 0 ? key : (name, key.Item2, key.Item3, key.Item4, key.Item5))];
+            // The two pictures on their own stay full size and repeat; only the mixes between them are shared.
+            var shared = sharedBlend && level > 0 && level < blendSteps;
+            var shown = level == 0 ? look : look with { Texture = shared ? Shared(face.Material, look.Terrain!) : Step(face.Material, look.Terrain!, level) };
+            var name = level == 0 ? painted.ToLowerInvariant() : $"{painted.ToLowerInvariant()}|{(shared ? "shared" : level)}";
+            var tiles = shared ? Tiles(part, level, du, dv) : [part];
+            var blocks = tiles.SelectMany(tile => distant ? Blocks(tile).Select(b => (b.Piece, Key: (name, b.X, b.Y, b.Z, room)))
+                : [(tile, level == 0 ? key : (name, key.Item2, key.Item3, key.Item4, key.Item5))]);
             var used = false;
             foreach (var (cell, home) in blocks.SelectMany(b => lightmap is null ? [b] : Cut(b.Item1, lightmap, detail).Select(p => (p, b.Item2))))
             {
@@ -213,9 +218,9 @@ public static class VisualExport
         }
 
         // The piece of a face that is nearest to each step of the blend, cut along the blend's own contour lines.
-        static IEnumerable<(List<Corner> Piece, int Level)> Levels(List<Corner> face)
+        static IEnumerable<(List<Corner> Piece, int Level)> Levels(List<Corner> face, int steps)
         {
-            static int Nearest(double blend) => (int)Math.Round(blend * TextureBlend.Steps);
+            int Nearest(double blend) => (int)Math.Round(blend * steps);
             var (low, high) = (Nearest(face.Min(c => c.Blend)), Nearest(face.Max(c => c.Blend)));
             if (low == high)
             {
@@ -224,20 +229,56 @@ public static class VisualExport
             }
             for (var level = low; level <= high; level++)
             {
-                var (from, to) = ((level - 0.5) / TextureBlend.Steps, (level + 0.5) / TextureBlend.Steps);
+                var (from, to) = ((level - 0.5) / steps, (level + 0.5) / steps);
                 var piece = Keep(Keep(face, c => c.Blend - from), c => to - c.Blend);
                 if (piece.Count >= 3) yield return (piece, level);
             }
         }
 
+        // A part of a shared picture cannot repeat, so a face is cut at every repeat and each piece moved into its mix.
+        IEnumerable<List<Corner>> Tiles(List<Corner> face, int level, double du, double dv)
+        {
+            for (var u = Math.Floor(face.Min(c => c.U) - du); u < face.Max(c => c.U) - du; u++)
+                for (var v = Math.Floor(face.Min(c => c.V) - dv); v < face.Max(c => c.V) - dv; v++)
+                {
+                    var piece = Keep(Keep(face, c => c.U - du - u), c => u + 1 - (c.U - du));
+                    piece = Keep(Keep(piece, c => c.V - dv - v), c => v + 1 - (c.V - dv));
+                    if (piece.Count < 3) continue;
+                    yield return [.. piece.Select(c =>
+                    {
+                        var (x, y) = TextureBlend.Shared(level, blendSteps, c.U - du - u, c.V - dv - v);
+                        return c with { U = x + du, V = y + dv };
+                    })];
+                }
+        }
+
         // The picture for one step, made when the first piece of ground needs it.
         string Step(string material, Terrain terrain, int level)
         {
-            var file = level == TextureBlend.Steps ? terrain.Second : TextureFile($"materials/{material}.vtf", $".blend{level * 100 / TextureBlend.Steps}");
+            if (level == blendSteps)
+            {
+                if (!textures[terrain.Second].Materials.Contains(material)) textures[terrain.Second].Materials.Add(material);
+                return terrain.Second;
+            }
+            return Made(TextureFile($"materials/{material}.vtf", $".blend{level * 100 / blendSteps}"), material, terrain, () =>
+            {
+                var (width, height, rgba) = Blend(terrain, level);
+                return Png.Encode(width, height, rgba);
+            });
+        }
+
+        // One picture with every step between the two.
+        string Shared(string material, Terrain terrain) =>
+            Made(TextureFile($"materials/{material}.vtf", $".blendshared{blendSteps}"), material, terrain, () => Png.Encode(
+                TextureBlend.SharedSize, TextureBlend.SharedSize,
+                TextureBlend.Share([.. Enumerable.Range(1, blendSteps - 1).Select(level => Blend(terrain, level))])));
+
+        string Made(string file, string material, Terrain terrain, Func<byte[]> make)
+        {
             if (!textures.TryGetValue(file, out var record))
             {
                 var replacement = Replacement(file);
-                if (!geometryOnly) output.Write(file, replacement != null ? File.ReadAllBytes(replacement) : Blend(terrain, level));
+                if (!geometryOnly) output.Write(file, replacement != null ? File.ReadAllBytes(replacement) : make());
                 textures[file] = record = new VisualTexture(file, $"blend of {terrain.First} and {terrain.Second}", replacement != null, [], 0,
                     [terrain.First, terrain.Second]);
             }
@@ -246,7 +287,7 @@ public static class VisualExport
         }
 
         // Made from the pictures as they will be uploaded, so a replaced one is replaced here too.
-        byte[] Blend(Terrain terrain, int level)
+        (int Width, int Height, byte[] Rgba) Blend(Terrain terrain, int level)
         {
             var first = Png.Decode(File.ReadAllBytes(Path.Combine(output.Root, terrain.First)));
             var second = Png.Decode(File.ReadAllBytes(Path.Combine(output.Root, terrain.Second)));
@@ -257,8 +298,8 @@ public static class VisualExport
                 var mip = Mip(vtf);
                 modulate = (Math.Max(1, vtf.Width >> mip), Math.Max(1, vtf.Height >> mip), vtf.DecodeRgba(0, mip: mip));
             }
-            var mixed = TextureBlend.Mix(first, second, (double)level / TextureBlend.Steps, modulate);
-            return Png.Encode(Math.Max(first.Width, second.Width), Math.Max(first.Height, second.Height), mixed);
+            var mixed = TextureBlend.Mix(first, second, (double)level / blendSteps, modulate);
+            return (Math.Max(first.Width, second.Width), Math.Max(first.Height, second.Height), mixed);
         }
 
         static int Mip(Vtf vtf)
@@ -279,7 +320,7 @@ public static class VisualExport
         var meshes = WriteGltf(name, chunks, transform, output, rooms);
         var report = new VisualReport(surfaces, meshes.Sum(m => m.Triangles), displacements, meshes,
             [.. textures.Values.OrderBy(t => t.File, StringComparer.OrdinalIgnoreCase)], [.. missing], [.. notApplied], skybox, baked, shadows,
-            rooms is null ? null : [.. rooms.Nodes.Select(Plane)], rooms is null ? null : Drops(rooms.Count), detail);
+            rooms is null ? null : [.. rooms.Nodes.Select(Plane)], rooms is null ? null : Drops(rooms.Count), detail, blendSteps, sharedBlend);
         output.Write("visuals.json", JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true }));
         if (!geometryOnly) output.Write("textures.html", Encoding.UTF8.GetBytes(Gallery(report)));
         return report;

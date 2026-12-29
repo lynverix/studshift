@@ -119,6 +119,11 @@
             <p><label title="Right is smoother, with more triangles. The preview follows a few seconds after you let go; Studio needs a rebuild and upload.">Lighting detail <output id="detailOut"></output><input type="range" id="detail" min="1" max="5" step="1" value="2"></label></p>
             <p class="muted" id="triangles" role="status"></p>
           </div>
+          <div id="blending" hidden>
+            <p><label title="Ground that fades from one texture into another is made in steps.">Terrain blend <select id="blendSteps"><option value="4">4 steps</option><option value="8" selected>8 steps</option><option value="16">16 steps</option></select></label></p>
+            <p><label title="Separate textures are sharper. A shared texture needs fewer meshes and uploads.">Blend textures <select id="blendMode"><option value="separate" selected>separate</option><option value="shared">shared</option></select></label></p>
+            <p class="muted" id="blendNote" role="status"></p>
+          </div>
           <p title="Not used with CS:S lighting.">Color strength <output id="punchOut"></output><input type="range" id="punch" min="0" max="2" step="0.1" aria-label="Contrast and color"></p>
           <p>Particle amount <output id="amountOut"></output><input type="range" id="amount" min="0" max="3" step="0.1" aria-label="Amount of all particles"></p>
           <p><label><input type="checkbox" id="showParticles" checked>show particles</label></p>
@@ -163,8 +168,8 @@
       <p><label>map name <input id="displayName"></label> <label>creator <input id="creator"></label></p>
       <p class="muted">strafesnet shows these. leave a box empty to use the grey text (the creator is looked up on ksf, then momentum mod). save and rebuild to apply</p>
       <p class="muted">changed something after building? you never need to re-pick the .bsp.<br>
-        1. rebuild (or save and rebuild). scale, cs:s lighting, shadows, lighting detail and part edits only apply after this<br>
-        2. upload. only new things are sent. changing scale, cs:s lighting, shadows or lighting detail sends the models again<br>
+        1. rebuild (or save and rebuild). scale, cs:s lighting, shadows, lighting detail, terrain blend and part edits only apply after this<br>
+        2. upload. only new things are sent. changing scale, cs:s lighting, shadows, lighting detail or terrain blend sends the models again<br>
         3. open in studio and run the script. a place you already opened does not update by itself</p>
       <p><button class="main" id="upload">Upload</button> <button id="place">Open in Studio</button> <button id="placepath">Copy place path</button> <button id="script" disabled>Copy Studio script</button> <button id="openuse">Make Open Use</button></p>
       <p><label><input type="checkbox" id="auto"> run the studio script for me</label></p>
@@ -193,7 +198,7 @@ const say = t => $('latest').textContent = t;
 const act = (path, body) => call(path, body).then(render).catch(e => say('error: ' + e.message));
 let swaps = 0;
 const file = p => `/file?p=${encodeURIComponent(p)}&t=${token}&v=${state.version}.${swaps}`;
-const scaleValue = () => encodeURIComponent($('scale').value) + ($('baked').checked ? '&baked=1&shadows=' + $('shadows').value + '&detail=' + $('detail').value : '');
+const scaleValue = () => encodeURIComponent($('scale').value) + '&steps=' + $('blendSteps').value + '&blend=' + $('blendMode').value + ($('baked').checked ? '&baked=1&shadows=' + $('shadows').value + '&detail=' + $('detail').value : '');
 // A new preview is made by the program, one at a time. wanted: asked for; making: under way.
 let wanted = false, making = false, previewed = '', builtShadows = 1;
 const askPreview = () => { wanted = true; weigh(); render(state); };
@@ -248,6 +253,9 @@ function fill() {
   $('waterNote').hidden = $('waterRow').hidden || !data.edits.terrainWater;
   $('shadows').value = builtShadows = data.shadows || 1;
   $('detail').value = data.detail || 2; weigh();
+  $('blendSteps').value = data.blendSteps || 8;
+  $('blendMode').value = data.sharedBlend ? 'shared' : 'separate';
+  $('blending').hidden = !data.hasBlends; blendNote();
   skip.clear();
   (data.skip ?? data.pictures.filter(p => p.flagged).map(p => p.file)).forEach(f => skip.add(f));
   $('checked').checked = false;
@@ -284,6 +292,12 @@ function weigh() {
 }
 $('detail').oninput = () => $('detailOut').textContent = steps[$('detail').value - 1];
 $('detail').onchange = askPreview;
+function blendNote() {
+  const shared = $('blendMode').value === 'shared', steps = $('blendSteps').value;
+  const notes = { 4: 'WARNING: 4 steps looks ugly, with hard bands.', 16: shared ? 'WARNING: 16 steps can be laggier (more triangles) and very blurry.' : 'WARNING: 16 steps can be laggier, with more meshes and textures to upload.' };
+  $('blendNote').textContent = [notes[steps], shared && steps !== '16' ? 'Shared textures are blurrier up close.' : ''].filter(Boolean).join(' ');
+}
+$('blendSteps').onchange = $('blendMode').onchange = () => { blendNote(); askPreview(); };
 // A map built with the light shows either way at once. One built without it has to be made first.
 $('baked').onchange = () => { stale = true; punch(); fillLighting(); $('baked').checked && meshes.length && !meshes.some(m => m.baked) ? askPreview() : weigh(); };
 
@@ -845,7 +859,7 @@ function texture(url) {
 }
 
 async function load3d(preview = false) {
-  const file = p => `/file?p=${encodeURIComponent(p)}&t=${token}&v=${state.version}.${swaps}` + (preview && !p.endsWith('.png') ? '&from=preview&n=' + previewed : '');
+  const file = p => `/file?p=${encodeURIComponent(p)}&t=${token}&v=${state.version}.${swaps}` + (preview ? '&from=preview&n=' + previewed : '');
   const mine = ++generation, name = state.map;
   if (!preview) { only = null; marks = null; zoom = 1; focus = 0; }
   const gltf = await (await fetch(file(name + '.gltf'))).json();
@@ -1183,7 +1197,7 @@ async function poll() {
     const s = await call('/state', undefined, false);
     await render(s);
     // A map given to the exe (dropped on it) builds by itself too.
-    if (s.map && !s.built && !s.busy && autoBuilt !== s.map) { autoBuilt = s.map; if (s.before) { $('scale').value = s.before.scale; $('shadows').value = s.before.shadows; $('detail').value = s.before.detail; } if (!s.log.trim()) await act('/build?scale=' + scaleValue()); }
+    if (s.map && !s.built && !s.busy && autoBuilt !== s.map) { autoBuilt = s.map; if (s.before) { $('scale').value = s.before.scale; $('shadows').value = s.before.shadows; $('detail').value = s.before.detail; $('blendSteps').value = s.before.blendSteps || 8; $('blendMode').value = s.before.sharedBlend ? 'shared' : 'separate'; } if (!s.log.trim()) await act('/build?scale=' + scaleValue()); }
   } catch { say('studshift is closed, reopen studshift.exe'); document.querySelector('footer').classList.add('down'); }
   setTimeout(poll, 1500);
 }

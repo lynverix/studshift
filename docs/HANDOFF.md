@@ -2,11 +2,13 @@
 
 ## Start here (latest; overrides anything older below)
 
-### Terrain blending and fewer terrain parts, 2026-12-28 (tests 263 pass, 2 skipped; new exe published; committed, not pushed)
-- Blending (`TextureBlend`): five steps, three extra pictures per material, cut along the blend's contour lines. surf_me
-  574 to 654 meshes, surf_shodan 269 to 287. **Not seen in Roblox.** Rebuild, upload the changed models and Open Use them.
-  surf_nova makes no blend pictures because every blend value in its BSP is 0 (correct); its 389 to 485 meshes is
-  against a build of 2026-12-23, before sky rooms and later prop changes.
+### Terrain blending and fewer terrain parts, 2026-12-28 (tests 265 pass, 2 skipped; new exe published; committed, not pushed)
+- Blending (`TextureBlend`): 4, 8 (default) or 16 steps (`--blend-steps`), with the in-between steps as separate
+  pictures (default) or one shared grid per material (`--shared-blend`). Both are in the app page with warnings and a
+  live preview (the preview writes pictures when the map has blends). **Not seen in Roblox.**
+  Meshes at 4/8/16: surf_me separate 593/673/828, shared 565/566/567; surf_shodan 275/293/329, shared 265.
+  Shared is visibly blurrier up close (512, 341, 256 px per step). surf_nova makes no blend pictures because every
+  blend value in its BSP is 0. Comparison pictures: `.research/terrain/sheets.py`.
 - Terrain collision: `TerrainSimplify` removes vertices where the ground stays within 0.25 studs
   (`convert --terrain-tolerance`, 0 to 2; no control in the app page), keeps outlines, and holds surf slopes to 0.02.
   Terrain triangles wholly inside solid brushes are dropped. **Not seen or played in Roblox.**

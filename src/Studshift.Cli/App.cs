@@ -110,7 +110,10 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             case ("GET", "/file") when Built && query["p"] is { } asked:
                 var from = query["from"] == "preview" ? Folder("preview") : VisualFolder;
                 var full = Path.GetFullPath(Path.Combine(from, asked));
-                if (!full.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) break;
+                if (!full.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) break;
+                // A preview without pictures of its own shows those of the build.
+                if (!File.Exists(full) && full.EndsWith(".png")) full = Path.Combine(VisualFolder, Path.GetRelativePath(from, full));
+                if (!File.Exists(full)) break;
                 Reply(context, 200, full.EndsWith(".png") ? "image/png" : "application/octet-stream", File.ReadAllBytes(full));
                 return;
             case ("GET", "/script") when Built && File.Exists(Folder("upload", "finish.lua")):
@@ -139,12 +142,16 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
                 var baked = query["baked"] == "1";
                 var shadows = query["shadows"] ?? "1";
                 var detail = query["detail"] ?? "2";
-                Start(() => Build(scale, baked, shadows, detail));
+                string[] blend = Blend(query["steps"], query["blend"]);
+                Start(() => Build(scale, baked, shadows, detail, blend));
                 break;
             case "/preview" when Built:
-                // Only the meshes, in a folder of their own: the built map stays as it is until a rebuild.
-                string[] ask = ["visuals", BspFile, .. OwnAssets, "--output", Folder("preview"), "--scale", Scale(query["scale"]), "--overwrite", "--geometry-only",
-                    "--baked-light", "--light-detail", query["detail"] ?? "2"];
+                // In a folder of their own: the built map stays as it is until a rebuild. Only the meshes are needed,
+                // unless the map blends terrain, whose pictures depend on the choice.
+                var blends = Read<VisualReport>("visuals", "visuals.json")?.Textures.Any(t => t.MadeFrom != null) == true;
+                string[] ask = ["visuals", BspFile, .. OwnAssets, "--output", Folder("preview"), "--scale", Scale(query["scale"]), "--overwrite",
+                    "--baked-light", "--light-detail", query["detail"] ?? "2", .. Blend(query["steps"], query["blend"]),
+                    .. blends ? Replacements : ["--geometry-only"]];
                 Start(() => run(ask));
                 break;
             case "/save" when Built:
@@ -282,7 +289,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         return $"\ndo local renames = {{{string.Join(',', pairs)}}} for _, p in folder:GetDescendants() do p.Name = renames[p.Name] or p.Name end end\n";
     }
 
-    private sealed record Before(double Shadows = 1, int Detail = BakedLight.UsualDetail);
+    private sealed record Before(double Shadows = 1, int Detail = BakedLight.UsualDetail, int BlendSteps = TextureBlend.UsualSteps, bool SharedBlend = false);
 
     private object State()
     {
@@ -304,7 +311,7 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             built,
             preview = built && File.Exists(Folder("preview", "visuals.json")) ? File.GetLastWriteTimeUtc(Folder("preview", "visuals.json")).Ticks.ToString() : "",
             // For a map that has to be built again, the choices it was built with before.
-            before = !built && _map != null && !_busy && Read<Before>("visuals", "visuals.json") is { } old ? new { old.Shadows, old.Detail, scale = BuiltScale() } : null,
+            before = !built && _map != null && !_busy && Read<Before>("visuals", "visuals.json") is { } old ? new { old.Shadows, old.Detail, old.BlendSteps, old.SharedBlend, scale = BuiltScale() } : null,
             hasKey,
             version = built ? File.GetLastWriteTimeUtc(Folder("visuals", "visuals.json")).Ticks.ToString() : "",
             script = built && File.Exists(Folder("upload", "finish.lua")),
@@ -384,6 +391,9 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             scale = BuiltScale(),
             shadows = report.Shadows,
             detail = report.Detail,
+            blendSteps = report.BlendSteps,
+            sharedBlend = report.SharedBlend,
+            hasBlends = report.Textures.Any(t => t.MadeFrom != null),
             sky = report.Sky,
             lighting = Read<RobloxLighting>("collision", "lighting.json"),
             materials = Read<List<MaterialNote>>("visuals", MaterialsFile) ?? [],
@@ -450,7 +460,21 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         });
     }
 
-    private async Task<int> Build(string scale, bool baked, string shadows, string detail)
+    private static string[] Blend(string? steps, string? mode) =>
+        ["--blend-steps", steps ?? $"{TextureBlend.UsualSteps}", .. mode == "shared" ? ["--shared-blend"] : Array.Empty<string>()];
+
+    // Cleaned copies of pictures that must not be uploaded as they are, by their path under "textures".
+    // The map's own come first, then the ones for every map.
+    private string[] Replacements
+    {
+        get
+        {
+            var folders = string.Join('|', new[] { Folder("replacements"), Path.Combine(_home, "replacements") }.Where(Directory.Exists));
+            return folders.Length > 0 ? ["--replace", folders] : [];
+        }
+    }
+
+    private async Task<int> Build(string scale, bool baked, string shadows, string detail, string[] blend)
     {
         var credit = await Credit();
         Console.WriteLine("Building collision and lighting...");
@@ -460,12 +484,9 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             .. File.Exists(Folder("upload", "edits.json")) ? ["--edits", Folder("upload", "edits.json")] : Array.Empty<string>()]);
         if (code != 0) return code;
         Console.WriteLine("Building textures and models...");
-        // Cleaned copies of pictures that must not be uploaded as they are, by their path under "textures".
-        // The map's own come first, then the ones for every map.
-        var replacements = string.Join('|', new[] { Folder("replacements"), Path.Combine(_home, "replacements") }.Where(Directory.Exists));
         code = await run(["visuals", BspFile, "--output", VisualFolder, "--scale", scale, "--overwrite",
             .. baked ? ["--baked-light", "--shadows", shadows, "--light-detail", detail] : Array.Empty<string>(),
-            .. OwnAssets, .. replacements.Length > 0 ? ["--replace", replacements] : Array.Empty<string>()]);
+            .. OwnAssets, .. Replacements, .. blend]);
         if (code != 0) return code;
 
         CheckPictures();

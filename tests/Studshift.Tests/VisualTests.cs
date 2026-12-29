@@ -267,7 +267,7 @@ public class VisualTests
         ("materials/test/other.vtf", FormatTests.Vtf72(16, 1, false, 1)));
 
     /// <summary>A displacement whose blend rises evenly across it, with a red and a blue picture to blend.</summary>
-    private static (VisualReport Report, string Output) Blended(TempDir temp, Func<int, float> alpha)
+    private static (VisualReport Report, string Output) Blended(TempDir temp, Func<int, float> alpha, int steps = 4, bool shared = false)
     {
         foreach (var (name, pixel) in new[] { ("floor", new byte[] { 255, 0, 0, 255 }), ("other", [0, 0, 255, 255]) })
         {
@@ -278,7 +278,7 @@ public class VisualTests
         var faces = Bsp.Parse(FloorBsp(pak, 0, alpha, (0, 0))).Faces(out var displacements);
         using var assets = AssetFileSystem.ForCounterStrikeSource(null, null, pak);
         return (VisualExport.Export("m", faces, displacements, assets, pak, new CoordinateTransform(1.0 / 16),
-            OutputDirectory.Open(temp.At("out")), [temp.At("replace")]), temp.At("out"));
+            OutputDirectory.Open(temp.At("out")), [temp.At("replace")], blendSteps: steps, sharedBlend: shared), temp.At("out"));
     }
 
     [Fact]
@@ -295,6 +295,31 @@ public class VisualTests
         var colours = report.Meshes.Select(m => Images.ReadPng(File.ReadAllBytes(Path.Combine(output, m.Texture!))).Rgba[..4]).ToList();
         Assert.Equal([[255, 0, 0, 255], [191, 0, 64, 255], [128, 0, 128, 255], [64, 0, 191, 255], [0, 0, 255, 255]], colours);
         Assert.DoesNotContain(report.NotApplied!, n => n.Contains("$basetexture2"));
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void MoreStepsMakeMorePicturesUnlessTheyShareOne(int steps)
+    {
+        using var separate = new TempDir();
+        using var together = new TempDir();
+        var (apart, _) = Blended(separate, i => i % 5 * 63.75f, steps);
+        var (shared, output) = Blended(together, i => i % 5 * 63.75f, steps, shared: true);
+
+        Assert.Equal(steps + 1, apart.Meshes.Select(m => m.Texture).Distinct().Count());
+        // The two pictures on their own, and one with everything in between.
+        Assert.Equal(3, shared.Meshes.Count);
+        var file = Assert.Single(shared.Meshes, m => m.Texture!.EndsWith($".blendshared{steps}.png")).Texture!;
+        var picture = Images.ReadPng(File.ReadAllBytes(Path.Combine(output, file)));
+        for (var level = 1; level < steps; level++)
+        {
+            var (u, v) = TextureBlend.Shared(level, steps, 0.5, 0.5);
+            var at = ((int)(v * picture.Height) * picture.Width + (int)(u * picture.Width)) * 4;
+            Assert.Equal((byte)Math.Round(255.0 * level / steps), picture.Rgba[at + 2]);
+        }
+        Assert.True(shared.SharedBlend);
+        Assert.Equal(steps, shared.BlendSteps);
     }
 
     [Fact]

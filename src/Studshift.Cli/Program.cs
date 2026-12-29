@@ -18,11 +18,13 @@ const string Usage = """
       map decompile <map.bsp> --output <dir>
       studio-test --output <dir>
       upload --visuals <dir> --output <dir> [--ask|--all|--open-use [--mesh-ids <id>,...] [--yes]] [--skip <text>[,<text>]] [--skip-file <file>] [--allow <text>[,<text>]] [--cache <file>] [--glass roblox|texture] [--no-scenery]
-      visuals <map.bsp> --output <dir> [--scale <n>] [--game <dir>] [--assets <dir>] [--replace <dir>] [--overwrite]
+      visuals <map.bsp> --output <dir> [--scale <n>] [--game <dir>] [--assets <dir>] [--replace <dir>] [--overwrite] [--blend-steps 4|8|16] [--shared-blend]
       convert <map.bsp|map.vmf> --output <dir> [--scale 1/16|source2roblox|<n>[,<n>...]] [--game <dir>] [--assets <dir>] [--overwrite]
               [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting] [--xml] [--terrain-water] [--terrain-tolerance <studs>]
 
     visuals writes textured glTF meshes and every packed texture (see textures.html); nothing is uploaded. --baked-light uses the map's own lightmaps (many more triangles).
+    Terrain that blends two pictures does so in --blend-steps 4, 8 (default) or 16 steps. --shared-blend puts the
+    in-between steps of each blend in one picture: fewer meshes and uploads, less sharp.
     --replace takes PNGs from <dir>, laid out like the textures folder, instead of the originals. Several folders are split by |.
     --no-scenery leaves the 3D skybox scenery out of the upload.
     --terrain-water fills water with Roblox terrain when the map loads, through a script in the model.
@@ -135,6 +137,9 @@ int Visuals(Arguments cli, string input)
     var detail = int.TryParse(cli.Option("light-detail") ?? $"{BakedLight.UsualDetail}", out var d) && d is >= 1 and <= BakedLight.MostDetail
         ? d : throw new UsageException($"--light-detail is a whole number from 1 to {BakedLight.MostDetail}.");
     var geometryOnly = cli.Flag("geometry-only");
+    var sharedBlend = cli.Flag("shared-blend");
+    if (!int.TryParse(cli.Option("blend-steps") ?? $"{TextureBlend.UsualSteps}", out var blendSteps) || !TextureBlend.Allowed(blendSteps))
+        throw new UsageException("--blend-steps is 4, 8 or 16.");
     cli.End();
     if (replace.FirstOrDefault(d => !Directory.Exists(d)) is { } absent) throw new DirectoryNotFoundException($"Replacement folder not found: {absent}");
 
@@ -174,7 +179,7 @@ int Visuals(Arguments cli, string input)
     var decals = DecalExport.Faces(entities, faces, assets, unplaced);
     var sky = entities.FirstOrDefault(e => e.ClassName == "worldspawn")?.Get("skyname");
     var report = VisualExport.Export(name, [.. faces, .. overlays, .. decals, .. ropes], displacements, assets, pakfile, transform, output,
-        replace, cancel.Token, models, sky, baked, shadows, rooms, distant, detail, geometryOnly);
+        replace, cancel.Token, models, sky, baked, shadows, rooms, distant, detail, geometryOnly, blendSteps, sharedBlend);
 
     Console.WriteLine($"{report.Surfaces} surfaces, {report.Triangles} triangles in {report.Meshes.Count} meshes");
     Console.WriteLine($"{report.Textures.Count} textures ({report.Textures.Count(t => t.Replaced)} replaced); review textures.html before uploading anything");
@@ -602,7 +607,7 @@ sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
 
 sealed class Arguments
 {
-    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "xml", "ask", "all", "open-use", "yes", "no-picture-check", "baked-light", "geometry-only", "script-only", "no-scenery", "terrain-water"];
+    private static readonly HashSet<string> Flags = ["help", "recursive", "overwrite", "strafesnet-names", "show-hidden", "no-lighting", "xml", "ask", "all", "open-use", "yes", "no-picture-check", "baked-light", "geometry-only", "script-only", "no-scenery", "terrain-water", "shared-blend"];
     private readonly Queue<string> _positional = new();
     private readonly Dictionary<string, string?> _options = new(StringComparer.OrdinalIgnoreCase);
 

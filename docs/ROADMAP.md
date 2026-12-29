@@ -38,7 +38,7 @@ says otherwise. "real" means tested against installed CS:S content.
 | **P8 Geometry** |||||
 | 8.1 | Brush reconstruction, invalid brush report | 6.3 | Known solids exact; stock brushes valid | unit, real | Partial |
 | 8.2 | Triangulation, welding, normals, UVs from texture axes | 8.1 | UVs match Hammer for fixtures | unit | Planned |
-| 8.3 | Displacements | 8.2, 6.5 | Vertices match BSP disp verts | unit, real | Partial (visuals and collision; blending in five steps, not seen in Roblox) |
+| 8.3 | Displacements | 8.2, 6.5 | Vertices match BSP disp verts | unit, real | Partial (visuals and collision; blending in 4, 8 or 16 steps, not seen in Roblox) |
 | **P9 Collision** |||||
 | 9.1 | Exact part decomposition (box/wedge/shell), deviation metric | 8.1 | Box and ramp fixtures deviate < 0.001 stud; shell protrusion measured | unit | Partial |
 | 9.2 | Classification (solid, clip, trigger, water, nodraw) | 9.1 | Correct folders | unit, real | Partial |
