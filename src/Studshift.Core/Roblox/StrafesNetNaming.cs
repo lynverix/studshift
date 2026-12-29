@@ -46,7 +46,11 @@ public sealed partial class StrafesNetNaming
         static bool IsTimer(MapEntity e) => e.ClassName.StartsWith("trigger_momentum_timer_", StringComparison.OrdinalIgnoreCase);
         if (map.Entities.Any(IsTimer)) plan._shadowed.UnionWith(map.Entities.Where(e => !IsTimer(e)));
 
-        if (!map.Entities.Any(IsTimer)) plan.NameCourses(map);
+        if (!map.Entities.Any(IsTimer))
+        {
+            plan.NameCourses(map);
+            plan.NameBonusStarts(map, destinations);
+        }
 
         // A bonus that is the main course with a different player state has its zones on top of the map's.
         static string Volume(MapBrush brush) => string.Join(';', brush.Sides
@@ -259,6 +263,15 @@ public sealed partial class StrafesNetNaming
     public string? Zone(MapEntity? entity) =>
         entity is null || _shadowed.Contains(entity) ? null : _courses.GetValueOrDefault(entity) ?? ZoneName(entity);
 
+    // A trigger "b2" around the destination "b2" is where bonus 2 starts. On its own the name says too little.
+    private void NameBonusStarts(MapModel map, IReadOnlyDictionary<string, MapEntity> destinations)
+    {
+        foreach (var brush in map.Brushes.Where(b => b.Entity?.ClassName.Equals("trigger_multiple", StringComparison.OrdinalIgnoreCase) == true && Zone(b.Entity) is null))
+            if (brush.Entity!.Get("targetname") is { } name && BonusCourse().Match(name) is { Success: true } match
+                && destinations.TryGetValue(name, out var destination) && Box(brush) is { } box && Inside(box, Position(destination)))
+                _courses[brush.Entity] = $"Bonus{int.Parse(match.Groups[1].Value)}Start";
+    }
+
     // Without zones of its own, a staged map starts where stage 1 does and ends where the last stage does.
     private void NameStages(MapModel map)
     {
@@ -446,6 +459,9 @@ public sealed partial class StrafesNetNaming
     [GeneratedRegex(@"^(?:(?<kind>start|end)(?:s|stage)(?<number>\d{1,3})|(?:s|stage)(?<number>\d{1,3})(?<kind>start|end)|map(?:s|stage)(?<number>\d{1,3}))$", RegexOptions.IgnoreCase)]
     private static partial Regex StageZone();
 
+    [GeneratedRegex(@"^(?:b|bonus)_?(\d{1,3})$", RegexOptions.IgnoreCase)]
+    private static partial Regex BonusCourse();
+
     [GeneratedRegex(@"^(?:s|stage)\d+$")]
     private static partial Regex StageCourse();
 
@@ -455,7 +471,7 @@ public sealed partial class StrafesNetNaming
     [GeneratedRegex("trigger|zone|[_ -]", RegexOptions.IgnoreCase)]
     private static partial Regex Filler();
 
-    [GeneratedRegex("^(?:map)?(?<kind>start|end|finish)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^(?:map|main)?(?<kind>start|end|finish)$", RegexOptions.IgnoreCase)]
     private static partial Regex MainZone();
 
     [GeneratedRegex(@"^(?:(?<kind>start|end|finish)(?:bonus|b)(?<number>\d*)|(?:bonus|b)(?<number>\d*)(?<kind>start|end|finish))$", RegexOptions.IgnoreCase)]

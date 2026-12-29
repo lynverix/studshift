@@ -16,7 +16,7 @@ public sealed record PartEdit(string? Name = null, double[]? Position = null, do
     double? Rate = null, double? ParticleSize = null);
 
 public sealed record Edits(Dictionary<string, PartEdit>? Parts = null, double LightBrightness = 1, double LightRange = 1, double ParticleAmount = 1, double Punch = 1, bool Scenery = true, bool TerrainWater = false,
-    LightingEdit? Lighting = null);
+    LightingEdit? Lighting = null, string? DisplayName = null, string? Creator = null);
 
 public static class MapEdits
 {
@@ -96,7 +96,7 @@ public static class MapEdits
         var copy = new RobloxInstance(from.ClassName, name)
         {
             Part = part, Velocity = velocity, CanCollide = collide, Light = light, Particles = particles, Source = from.Source, Anchored = from.Anchored,
-            Shape = from.Shape, Transparency = from.Transparency, Neon = from.Neon, Color = from.Color,
+            Value = from.Value, Shape = from.Shape, Transparency = from.Transparency, Neon = from.Neon, Color = from.Color,
         };
         copy.Attributes.AddRange(from.Attributes);
         copy.Children.AddRange(from.Children);

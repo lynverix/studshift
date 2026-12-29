@@ -27,6 +27,7 @@ public static class RobloxBinaryWriter
         new("Name", Type.String, i => Utf8(NameFilter.Clean(i.Name))),
         new("AttributesSerialize", Type.String,
             i => i.Attributes.Count > 0 ? RobloxModelWriter.SerializeAttributes(i.Attributes) : null, Array.Empty<byte>()),
+        new("Value", Type.String, i => i.Value is { } value ? Utf8(value) : null),
         new("RunContext", Type.Enum, i => i.Source is null ? null : 0u),
         new("Source", Type.String, i => i.Source is { } source ? Utf8(source) : null, Array.Empty<byte>()),
         new("Anchored", Type.Bool, i => i.Part is null ? null : i.Anchored),

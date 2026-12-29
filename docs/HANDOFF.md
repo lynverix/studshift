@@ -2,7 +2,24 @@
 
 ## Start here (latest; overrides anything older below)
 
-### Water settings, 2026-12-28 (tests pass 245, 2 skipped; new exe published; not committed)
+### First new maps, 2026-12-28 (tests 255 pass, 2 skipped; new exe published; committed and pushed)
+- surf_shodan: `main_start`/`main_end` were not zones; fixed. Three prop .phy files missing.
+- surf_sirius (user skipped it): 57,256 parts, 40,447 of them displacement terrain. Six FAKESKY/whale materials without
+  $basetexture, `trigger_teleport_relative` (3) unsupported. The func_lod "left out" note was false; fixed.
+- surf_ameliorate (CS:GO, test build in `.research/ameliorate`): 12,439 parts. Without CS:GO: no sky, several materials,
+  8 of 14 props.
+
+- surf_shodan `/b` failed: bonus starts are `trigger_multiple` b1..b10 around destinations of the same name. Now
+  `Bonus#Start` (8 of 10; b8 and b9 have no such trigger). The map has no bonus end zones at all. 255 tests pass.
+
+### Course folders in the page, and map credits, 2026-12-28 (247 tests pass, 2 skipped; published; committed and pushed)
+The user's "dropdowns" meant the page's Map and parts lists: Start and finish, Teleports and Triggers now have a folder per
+course. New `MapCredits`: the app looks the creator up by BSP name on ksf.surf (map page, "made by"), then Momentum Mod,
+caches `upload/credits.json`, and `convert` adds StringValues `DisplayName` and `Creator` to the model. Both can be typed
+over on the page. CLI `convert` does no lookup; it takes `--creator` / `--display-name`. Checked live on six maps.
+The KSF page is not an API, so a redesign there would break it. Page not yet seen in a browser.
+
+### Water settings, 2026-12-28 (tests pass 245, 2 skipped; new exe published; committed and pushed)
 `SkyRooms` no longer sets water colour, transparency or reflectance: `TerrainWaterScript` is the only place, so the user can
 edit it. Its colour is their Color3.fromRGB(66, 94, 118), reflectance 0. They want settings easy to find and edit.
 

@@ -46,7 +46,7 @@ public static class Coverage
         "worldspawn", "light", "light_spot", "light_environment", "light_dynamic", "env_fog_controller", "env_sun", "env_cubemap", "env_tonemap_controller",
         "shadow_control", "water_lod_control", "env_cascade_light", "info_target", "info_null", "info_landmark", "info_no_dynamic_shadow", "info_lighting",
         "info_teleport_destination", "trigger_teleport", "trigger_multiple", "trigger_once", "trigger_push", "trigger_momentum_timer_start",
-        "trigger_momentum_timer_stop", "func_brush", "func_detail", "func_illusionary", "func_wall", "func_areaportal", "func_areaportalwindow",
+        "trigger_momentum_timer_stop", "func_brush", "func_detail", "func_illusionary", "func_wall", "func_lod", "func_areaportal", "func_areaportalwindow",
         "func_occluder", "func_viscluster", "func_ladder", "func_buyzone", "func_bomb_target", "func_hostage_rescue", "infodecal", "info_overlay",
         "logic_auto", "logic_relay", "logic_timer", "logic_case", "math_counter", "game_player_equip", "point_servercommand", "point_clientcommand", "player_weaponstrip",
     };

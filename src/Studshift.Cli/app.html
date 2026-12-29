@@ -160,6 +160,8 @@
     <section class="page" data-for="export">
       <p id="review" class="muted">tick "i checked every ticked picture" in textures and vmts first</p>
       <details class="unticked"></details>
+      <p><label>map name <input id="displayName"></label> <label>creator <input id="creator"></label></p>
+      <p class="muted">strafesnet shows these. leave a box empty to use the grey text (the creator is looked up on ksf, then momentum mod). save and rebuild to apply</p>
       <p class="muted">changed something after building? you never need to re-pick the .bsp.<br>
         1. rebuild (or save and rebuild). scale, cs:s lighting, shadows, lighting detail and part edits only apply after this<br>
         2. upload. only new things are sent. changing scale, cs:s lighting, shadows or lighting detail sends the models again<br>
@@ -240,6 +242,8 @@ function fill() {
   $('scale').value = data.scale;
   $('scenery').checked = data.edits.scenery !== false;
   $('terrainWater').checked = !!data.edits.terrainWater;
+  $('displayName').value = data.edits.displayName || ''; $('displayName').placeholder = data.mapName;
+  $('creator').value = data.edits.creator || ''; $('creator').placeholder = data.creator || 'not found';
   $('waterRow').hidden = !data.models.some(m => m.water);
   $('waterNote').hidden = $('waterRow').hidden || !data.edits.terrainWater;
   $('shadows').value = builtShadows = data.shadows || 1;
@@ -263,6 +267,7 @@ function fill() {
 
 // Unticked scenery is hidden here and left out of the upload.
 const hidden = m => m.name.startsWith('sky3d_') && !$('scenery').checked;
+for (const key of ['displayName', 'creator']) $(key).onchange = () => { data.edits[key] = $(key).value.trim() || null; };
 $('scenery').onchange = () => { data.edits.scenery = $('scenery').checked; weigh(); };
 
 $('terrainWater').onchange = () => { data.edits.terrainWater = $('terrainWater').checked; $('waterNote').hidden = !data.edits.terrainWater; };
@@ -342,15 +347,18 @@ async function swap(p, figure, png) {
 const rename = (key, value) => value.trim() ? data.names[key] = value.trim() : delete data.names[key];
 // Collapsed folders that only make their buttons when opened, 100 at a time.
 function folders(box, groups, make) {
-  box.replaceChildren(...groups.filter(g => g[1].length).map(([title, items, open]) => {
-    const list = el('div'), more = el('button', { textContent: 'Show more' });
-    let shown = 0;
-    const next = () => { list.append(...items.slice(shown, shown += 100).map(make)); more.hidden = shown >= items.length; };
-    const folder = el('details', { open: !!open }, el('summary', { textContent: `${title} (${items.length})` }), list, more);
-    more.onclick = next;
-    folder.ontoggle = () => folder.open && !shown && next();
-    return folder;
-  }));
+  box.replaceChildren(...groups.filter(g => g[1].length).map(g => folder(g, make)));
+}
+// An item that is itself [title, items] is a folder inside the folder.
+function folder([title, items, open], make) {
+  const count = list => list.reduce((sum, i) => sum + (Array.isArray(i) ? count(i[1]) : 1), 0);
+  const list = el('div'), more = el('button', { textContent: 'Show more' });
+  let shown = 0;
+  const next = () => { list.append(...items.slice(shown, shown += 100).map(i => Array.isArray(i) ? folder(i, make) : make(i))); more.hidden = shown >= items.length; };
+  const box = el('details', { open: !!open }, el('summary', { textContent: `${title} (${count(items)})` }), list, more);
+  more.onclick = next;
+  box.ontoggle = () => box.open && !shown && next();
+  return box;
 }
 // ---- spawns, and the teleports that lead to them. Worked out from the names, as StrafesNET does, so edits count.
 let links = [], spawnTags = [], chosen = null, lines = null;
@@ -430,9 +438,25 @@ function drawLinks(matrix, w, h) {
 const kinds = [['Start and finish', /^(Map|Bonus\d+)(Start|Finish)/], ['Spawns', /^Spawn/], ['Boosters', /^Booster/],
   ['Accelerators and launchers', /^(Accelerator|SetVelocity)/], ['Teleports', /^Teleport/], ['Triggers', /Trigger/], ['Platforms', /^Platform/], ['Beams', /^Beam$/], ['Water', /^TerrainWater$/], ['Ramps, walls and other parts', /./], ['Particles', /(?!)/]];
 
+// The course a start, finish, teleport or trigger belongs to: the main map, the lobby, a stage or a bonus.
+function courseOf(p) {
+  const zone = /^(?:Map|Bonus(\d+))(?:Start|Finish)/.exec(nameOf(p));
+  if (zone) return zone[1] ? `Bonus ${zone[1]}` : 'Main map';
+  const to = /(?:Trigger|Teleport)(\d+)$/.exec(nameOf(p))?.[1];
+  if (to === undefined) return 'Other';
+  const place = data.parts.find(s => nameOf(s) === 'Spawn' + to)?.place;
+  return place ? place[0].toUpperCase() + place.slice(1) : `To spawn ${to}`;
+}
+function byCourse(parts) {
+  const rank = course => ['Main', 'Lobby', 'Stage', 'Bonus', 'To', 'Other'].findIndex(word => course.startsWith(word));
+  const courses = Map.groupBy([...parts].sort((a, b) => /Finish/.test(nameOf(a)) - /Finish/.test(nameOf(b))), courseOf);
+  return [...courses].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true }));
+}
+
 function fillParts() {
   const groups = kinds.map(([title]) => [title, []]);
   for (const p of data.parts) if (!p.light) groups[p.particles ? kinds.length - 1 : kinds.findIndex(k => k[1].test(p.name))][1].push(p);
+  for (const group of groups) if (['Start and finish', 'Teleports', 'Triggers'].includes(group[0])) group[1] = byCourse(group[1]);
   buttonOf.clear(); chosen = null;
   folders($('parts'), groups, p => {
     const button = el('button', { className: 'item', textContent: title(p), onclick: () => pickPart(p, button) });

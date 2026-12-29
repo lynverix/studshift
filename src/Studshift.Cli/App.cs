@@ -14,7 +14,7 @@ using Studshift.Core.Roblox;
 /// The browser interface. It only listens on this computer, and every request needs the key in the opened
 /// address, so other web pages cannot start an upload. The work is done by the ordinary commands.
 /// </summary>
-public sealed partial class App(Func<string[], Task<int>> run, string? home = null)
+public sealed partial class App(Func<string[], Task<int>> run, string? home = null, Func<string, Task<MapCredit?>>? findCredit = null)
 {
     // Change the number to make every map build again. It is the last file a build writes.
     private const string MaterialsFile = "materials-v27.json";
@@ -378,6 +378,8 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
         return new
         {
             pictures,
+            mapName = MapCredits.DisplayName(_map!),
+            creator = Read<MapCredit>("upload", "credits.json")?.Creator,
             baked = report.Baked,
             scale = BuiltScale(),
             shadows = report.Shadows,
@@ -448,9 +450,11 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
 
     private async Task<int> Build(string scale, bool baked, string shadows, string detail)
     {
+        var credit = await Credit();
         Console.WriteLine("Building collision and lighting...");
         var code = await run(["convert", BspFile, "--output", Folder("collision"), "--scale", scale, "--strafesnet-names", "--overwrite", .. OwnAssets,
             .. baked ? ["--baked-light"] : Array.Empty<string>(),
+            .. credit is null ? Array.Empty<string>() : ["--creator", credit.Creator],
             .. File.Exists(Folder("upload", "edits.json")) ? ["--edits", Folder("upload", "edits.json")] : Array.Empty<string>()]);
         if (code != 0) return code;
         Console.WriteLine("Building textures and models...");
@@ -488,6 +492,29 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
             JsonSerializer.SerializeToUtf8Bytes(special, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         if (File.Exists(AutoMarker)) InstallPlugin();
         return 0;
+    }
+
+    // Looked up once for each map, and again at the next build if nothing was found.
+    private async Task<MapCredit?> Credit()
+    {
+        if (Read<MapCredit>("upload", "credits.json") is { } known) return known;
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            var credit = await (findCredit ?? (map => MapCredits.FindAsync(http, map)))(_map!);
+            if (credit is null) Console.WriteLine("Creator not found online. Type it under Upload and Studio, then rebuild.");
+            else
+            {
+                Console.WriteLine($"Creator, from {credit.Source}: {credit.Creator}");
+                OutputDirectory.Open(Folder("upload"), overwrite: true).Write("credits.json", JsonSerializer.SerializeToUtf8Bytes(credit, MapEdits.Json));
+            }
+            return credit;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            Console.WriteLine($"Could not look up the creator: {e.Message}");
+            return null;
+        }
     }
 
     private string[] SceneryOption => Read<Edits>("upload", "edits.json")?.Scenery == false ? ["--no-scenery"] : [];

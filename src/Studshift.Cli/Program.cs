@@ -437,6 +437,10 @@ async Task<int> Convert(Arguments cli, string input)
         ? JsonSerializer.Deserialize<Edits>(File.ReadAllText(editFile), new JsonSerializerOptions(JsonSerializerDefaults.Web))! : new Edits();
     if (cli.Flag("terrain-water")) edits = edits with { TerrainWater = true };
     var baked = cli.Flag("baked-light");
+    // What the user typed on the page wins over what was looked up.
+    var (displayOption, creatorOption) = (cli.Option("display-name"), cli.Option("creator"));
+    var displayName = string.IsNullOrWhiteSpace(edits.DisplayName) ? displayOption : edits.DisplayName.Trim();
+    var creator = string.IsNullOrWhiteSpace(edits.Creator) ? creatorOption : edits.Creator.Trim();
     cli.End();
     if (spawnFile != null && !useNames) throw new UsageException("--spawns needs --strafesnet-names.");
     var overrides = spawnFile is null ? null : JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(spawnFile));
@@ -517,6 +521,12 @@ async Task<int> Convert(Arguments cli, string input)
             Console.WriteLine($"Lights: {lamps} map lights -> {lights?.Children.Count ?? 0} Roblox lights");
         }
         var special = MapEdits.Apply(root, scale, edits);
+        // StrafesNET reads the map's title and maker from these.
+        if (useNames)
+        {
+            root.Children.Add(new RobloxInstance("StringValue", "DisplayName") { Value = displayName ?? MapCredits.DisplayName(name) });
+            if (creator != null) root.Children.Add(new RobloxInstance("StringValue", "Creator") { Value = creator });
+        }
         if (sunAndSky != null) target.Write($"lighting{Suffix(label)}.json", JsonSerializer.SerializeToUtf8Bytes(sunAndSky, MapEdits.Json));
         target.Write($"parts{Suffix(label)}.json", JsonSerializer.SerializeToUtf8Bytes(special, MapEdits.Json));
         var modelName = name + Suffix(label) + extension;

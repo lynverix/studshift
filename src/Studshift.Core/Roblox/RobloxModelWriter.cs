@@ -15,6 +15,8 @@ public sealed class RobloxInstance(string className, string name)
     public RobloxParticles? Particles { get; init; }
     public (double Contrast, double Saturation)? Grade { get; init; }
     public string? Source { get; init; }
+    /// <summary>What a StringValue holds.</summary>
+    public string? Value { get; init; }
     public bool Anchored { get; init; } = true;
     public int? Shape { get; init; }
     public bool CanCollide { get; init; } = true;
@@ -48,6 +50,7 @@ public static class RobloxModelWriter
         if (instance.Attributes.Count > 0)
             Property(xml, "BinaryString", "AttributesSerialize", Convert.ToBase64String(SerializeAttributes(instance.Attributes)));
 
+        if (instance.Value is { } held) Property(xml, "string", "Value", Sanitize(held));
         if (instance.Source is { } source)
         {
             Property(xml, "token", "RunContext", "0");

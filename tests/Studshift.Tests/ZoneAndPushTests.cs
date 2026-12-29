@@ -13,6 +13,8 @@ public class ZoneAndPushTests
     [InlineData("start_trigger", "MapStart")]
     [InlineData("end_trigger", "MapFinish")]
     [InlineData("map_end", "MapFinish")]
+    [InlineData("main_start", "MapStart")]
+    [InlineData("main_end", "MapFinish")]
     [InlineData("zone_start", "MapStart")]
     [InlineData("startbonus_trigger", "Bonus1Start")]
     [InlineData("endbonus_trigger", "Bonus1Finish")]

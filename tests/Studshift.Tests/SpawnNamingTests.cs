@@ -70,6 +70,20 @@ public class SpawnNamingTests
         Assert.Contains("Bonus1Finish", folders.Single(f => f.Name == "Bonus1").Children.Select(c => c.Name));
     }
 
+    // surf_shodan marks each bonus start with a trigger named like its destination, and has no end zones.
+    [Fact]
+    public void ATriggerNamedLikeTheBonusDestinationItSurroundsIsItsStart()
+    {
+        Point("info_teleport_destination", "b2", 0);
+        Zone("b2", 0);
+        Zone("b3", 9000);
+        Teleport("b2", 500);
+
+        var naming = StrafesNetNaming.Plan(_map);
+
+        Assert.Equal(["Bonus2Start"], _map.Entities.Select(naming.Zone).OfType<string>());
+    }
+
     [Fact]
     public void TheLobbyIsSpawnZeroAndEachStageHasItsOwnNumber()
     {
