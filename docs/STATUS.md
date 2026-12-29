@@ -1,6 +1,6 @@
 # Status
 
-265 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
+266 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
 what is waiting on the user: "Start here" in HANDOFF.md.
 
 `upload` now checks pictures for QR codes and readable links and holds flagged ones back (can miss). The app unticks them instead. Names are also matched, whole words only, against better_profanity's list (`src/Studshift.Cli/badwords`, MIT).

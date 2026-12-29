@@ -25,8 +25,8 @@ map looks: lighting, showing one sky area at a time, and optional terrain water.
 ```powershell
 git clone https://github.com/lynverix/studshift
 cd studshift
-.\scripts\fetch-tools.ps1
-.\scripts\publish.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\fetch-tools.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\publish.ps1
 ```
 
 `fetch-tools.ps1` downloads BSPSource, the map decompiler, and checks its hash. `publish.ps1` builds

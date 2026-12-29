@@ -2,6 +2,12 @@
 
 ## Start here (latest; overrides anything older below)
 
+Water of another color than blue (hue from the material's $fogcolor) now keeps that color, dark, for meshes and terrain
+water; blue water is unchanged, and grey fog gives the usual blue. Terrain water has one color, from the largest water.
+Tests 266 pass, 2 skipped. surf_joutsenlaulu (190 MB, builds: 1020 meshes) has brown water (fog 50 40 25); the user
+expects green, so ask for a CS:S screenshot. Not seen in Roblox. docs/TUTORIAL.md has alt and main account paths;
+its Roblox dashboard and Studio steps have not been walked through.
+
 README.md and docs/TUTORIAL.md added 2026-12-28; update them when the page or build changes. The user will test the
 blending and terrain changes in Studio later.
 

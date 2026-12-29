@@ -506,7 +506,7 @@ public static class MapUpload
             			-- Water: a clear, faintly shiny surface in the map's water colour.
             			if alphaMode == "BLEND" and not glow then
             				part.Material, part.Reflectance = Enum.Material.SmoothPlastic, 0.1
-            				color = color:Lerp(Color3.fromRGB(60, 85, 90), 0.5)
+            				if color.B >= color.R then color = color:Lerp(Color3.fromRGB(60, 85, 90), 0.5) end
             			end
             			part.Color = color
             		elseif alphaMode == "OPAQUE" and color == Color3.new(1, 1, 1) and not glow then

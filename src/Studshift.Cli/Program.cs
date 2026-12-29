@@ -504,6 +504,13 @@ async Task<int> Convert(Arguments cli, string input)
         return water[material] = result;
     }
 
+    double[]? WaterFog(string material)
+    {
+        if (assets.TryRead($"materials/{material}.vmt") is not { } asset) return null;
+        try { return VisualExport.FogColor(Vmt.Parse(Text(asset), p => assets.TryRead(p) is { } a ? Text(a) : null)); }
+        catch (Exception e) when (e is InvalidDataException or FileNotFoundException) { return null; }
+    }
+
     sources["SolidProps"] = PropCollision.Add(map, assets);
     map.Warnings.RemoveAll(w => w.StartsWith("Static props") || w == "Props are not exported yet.");
 
@@ -513,7 +520,7 @@ async Task<int> Convert(Arguments cli, string input)
     var exported = true;
     foreach (var (label, scale) in scales)
     {
-        var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden, terrainWater: edits.TerrainWater, terrainTolerance: terrainTolerance);
+        var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden, terrainWater: edits.TerrainWater, terrainTolerance: terrainTolerance, waterFog: WaterFog);
         RobloxLighting? sunAndSky = null;
         report = report with { Sources = sources };
         if (lighting)

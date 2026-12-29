@@ -68,6 +68,21 @@ public class ParticleExportTests
     }
 
     [Fact]
+    public void MurkyWaterKeepsItsOwnDarkColourAndNoWaterTurnsWhite()
+    {
+        var murky = VisualExport.WaterColor([50 / 255.0, 40 / 255.0, 25 / 255.0]);
+        Assert.Equal([118, 94, 59], murky.Select(c => (int)Math.Round(c * 255)));
+        Assert.Equal(murky, VisualExport.TerrainWaterColor([50 / 255.0, 40 / 255.0, 25 / 255.0]));
+
+        Assert.Null(VisualExport.TerrainWaterColor([0.1, 0.4, 0.8]));
+        Assert.Null(VisualExport.TerrainWaterColor([0.9, 0.9, 0.95]));
+        Assert.True(VisualExport.WaterColor([0.9, 0.9, 0.95]).Min() < 0.6);
+
+        Assert.Contains("Color3.fromRGB(118, 94, 59)", TerrainWater.Script(murky).Source);
+        Assert.Contains("Color3.fromRGB(66, 94, 118)", TerrainWater.Script().Source);
+    }
+
+    [Fact]
     public void AmountAndColourCanBeEdited()
     {
         var root = Model();

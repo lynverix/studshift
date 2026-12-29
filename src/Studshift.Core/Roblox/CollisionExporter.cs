@@ -37,7 +37,8 @@ public static class CollisionExporter
         MapModel map, CoordinateTransform transform, Func<string, bool>? isWater = null, CancellationToken cancel = default,
         Func<IReadOnlyList<Polygon>, (Decomposition, List<RobloxPart>)>? strategy = null,
         StrafesNetNaming? naming = null, bool showHidden = false, bool terrainWater = false,
-        double terrainTolerance = TerrainSimplify.UsualTolerance)
+        double terrainTolerance = TerrainSimplify.UsualTolerance,
+        Func<string, double[]?>? waterFog = null)
     {
         strategy ??= PartDecomposer.Decompose;
         var root = new RobloxInstance("Model", map.Name);
@@ -69,6 +70,7 @@ public static class CollisionExporter
                 cover.Add(brush, built);
                 covering.Add(brush);
             }
+        var waterAreas = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         foreach (var brush in map.Brushes)
         {
             cancel.ThrowIfCancellationRequested();
@@ -115,7 +117,18 @@ public static class CollisionExporter
             }
             // Water that only shows is often an entity rather than a volume, so its material decides too.
             var filled = terrainWater && (category == "Water" || category == "NonSolid" && isWater != null && brush.Sides.Any(s => isWater(s.Material)));
-            if (filled) (category, parts) = ("Water", TerrainWater.Fillable(parts, () => PartDecomposer.Enclose(faces)));
+            if (filled)
+            {
+                (category, parts) = ("Water", TerrainWater.Fillable(parts, () => PartDecomposer.Enclose(faces)));
+                // Roblox has one water colour, so the material on top of the most water gives it.
+                var top = brush.Sides.Where(s => isWater?.Invoke(s.Material) != false).MaxBy(s => s.Plane.Normal.Z)?.Material;
+                if (top != null)
+                {
+                    var corners = faces.SelectMany(f => f.Vertices).ToList();
+                    waterAreas[top] = waterAreas.GetValueOrDefault(top)
+                        + (corners.Max(c => c.X) - corners.Min(c => c.X)) * (corners.Max(c => c.Z) - corners.Min(c => c.Z));
+                }
+            }
             var reach = whole != null ? 0 : PartDecomposer.Protrusion(faces, parts);
             protrusion = Math.Max(protrusion, reach);
             // Only the boxing above reaches this far: say so, because the trigger now fires outside its old shape.
@@ -201,7 +214,10 @@ public static class CollisionExporter
 
         if (terrainWater && folders.ContainsKey("Water"))
         {
-            root.Children.Add(TerrainWater.Script());
+            var colors = waterAreas.OrderByDescending(w => w.Value).Select(w => VisualExport.TerrainWaterColor(waterFog?.Invoke(w.Key))).ToList();
+            root.Children.Add(TerrainWater.Script(colors.FirstOrDefault()));
+            if (colors.Select(c => c is null ? "" : string.Join(' ', c)).Distinct().Count() > 1)
+                warnings.Add("The map has water of several colors. Roblox terrain water has one, so it takes that of the largest.");
             warnings.Add("Water becomes Roblox terrain when the map loads. Terrain is made of 4-stud cells, so thin or slanted water loses its exact shape.");
         }
 

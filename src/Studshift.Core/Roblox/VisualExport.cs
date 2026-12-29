@@ -504,10 +504,6 @@ public static class VisualExport
     }
 
     /// <summary>
-    /// The water's own colour, brightened as CS:S shows it (matched by eye): some grey is taken out and the
-    /// strongest channel raised to 0.85. Water without a fog colour is dark blue.
-    /// </summary>
-    /// <summary>
     /// The colour of the baked light without its brightness, which Roblox supplies itself. Coarse steps let
     /// meshes share a SurfaceAppearance. Only the report carries it, so uploaded models stay the same.
     /// </summary>
@@ -518,12 +514,30 @@ public static class VisualExport
         return [Channel(light.X), Channel(light.Y), Channel(light.Z)];
     }
 
+    /// <summary>
+    /// The colour water is shown in, from its fog colour. Blue water is brightened as CS:S shows it (matched by eye):
+    /// some grey is taken out and the strongest channel raised to 0.85. Water of another colour, such as murky water,
+    /// keeps its own and stays dark. Water without a colour is dark blue, so none turns white.
+    /// </summary>
     public static double[] WaterColor(double[]? fog)
     {
-        if (fog is null || fog.Max() <= 0) return [0.26, 0.42, 0.53];
-        var grey = fog.Min() * 0.8;
-        return [.. fog.Select(c => (c - grey) * 0.85 / (fog.Max() - grey))];
+        if (Plain(fog)) return [0.26, 0.42, 0.53];
+        if (!Blue(fog!)) return [.. fog!.Select(c => c * MurkyBrightness / fog!.Max())];
+        var grey = fog!.Min() * 0.8;
+        return [.. fog!.Select(c => (c - grey) * 0.85 / (fog!.Max() - grey))];
     }
+
+    /// <summary>The colour for Roblox terrain water, or null where the usual blue of the water script will do.</summary>
+    public static double[]? TerrainWaterColor(double[]? fog) => Plain(fog) || Blue(fog!) ? null : WaterColor(fog);
+
+    // As bright as the strongest channel of the water script's own blue.
+    private const double MurkyBrightness = 118.0 / 255;
+
+    private static bool Plain(double[]? fog) => fog is null || fog.Max() <= 0 || fog.Max() - fog.Min() < 0.15 * fog.Max();
+
+    private static bool Blue(double[] fog) => fog[2] > fog[0] && fog[2] >= 0.9 * fog[1];
+
+    public static double[]? FogColor(Vmt vmt) => Triple(vmt.Get("$fogcolor"));
 
     // "[r g b]" from 0 to 1, or "{r g b}" from 0 to 255.
     private static double[]? Triple(string? text)

@@ -12,10 +12,14 @@ public static class TerrainWater
     // Filling a very large block at once may be refused, so blocks are cut into pieces of at most this many studs.
     private const double MaxSide = 512;
 
-    public static RobloxInstance Script()
+    /// <param name="color">The map's own water colour, if it is not the blue the script has.</param>
+    public static RobloxInstance Script(double[]? color = null)
     {
         using var reader = new StreamReader(typeof(TerrainWater).Assembly.GetManifestResourceStream("terrainwater.lua")!);
-        return new RobloxInstance("Script", ScriptName) { Source = reader.ReadToEnd() };
+        var source = reader.ReadToEnd();
+        if (color != null)
+            source = source.Replace("Color3.fromRGB(66, 94, 118)", $"Color3.fromRGB({string.Join(", ", color.Select(c => (int)Math.Round(c * 255)))})");
+        return new RobloxInstance("Script", ScriptName) { Source = source };
     }
 
     /// <summary>The same water in shapes the script can fill: it knows blocks and wedges, but not corner wedges.</summary>
