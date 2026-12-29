@@ -40,6 +40,20 @@ public class PartCountTests
     }
 
     [Fact]
+    public void TerrainBuriedInABrushIsLeftOut()
+    {
+        var map = new MapModel { Name = "m" };
+        map.Brushes.Add(Box(1, 0, 64, 64));
+        Polygon Floor(double z) => new(new Vec3(0, 0, 1), [new(4, 4, z), new(12, 4, z), new(4, 12, z)]);
+        map.Terrain.AddRange([Floor(32), Floor(80)]);
+
+        var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(1.0 / 16));
+
+        Assert.Equal(1, report.Skipped["terrain triangle inside brushes"]);
+        Assert.Single(root.Children.Single(c => c.Name == "Terrain").Children);
+    }
+
+    [Fact]
     public void AShellLosesOnlyItsBuriedFaces()
     {
         var faces = BrushBuilder.Build([.. Box(1, 0, 32).Sides.Select(s => s.Plane)])!;

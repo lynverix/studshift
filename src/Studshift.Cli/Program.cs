@@ -20,7 +20,7 @@ const string Usage = """
       upload --visuals <dir> --output <dir> [--ask|--all|--open-use [--mesh-ids <id>,...] [--yes]] [--skip <text>[,<text>]] [--skip-file <file>] [--allow <text>[,<text>]] [--cache <file>] [--glass roblox|texture] [--no-scenery]
       visuals <map.bsp> --output <dir> [--scale <n>] [--game <dir>] [--assets <dir>] [--replace <dir>] [--overwrite]
       convert <map.bsp|map.vmf> --output <dir> [--scale 1/16|source2roblox|<n>[,<n>...]] [--game <dir>] [--assets <dir>] [--overwrite]
-              [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting] [--xml] [--terrain-water]
+              [--strafesnet-names [--spawns <spawns.json>]] [--show-hidden] [--no-lighting] [--xml] [--terrain-water] [--terrain-tolerance <studs>]
 
     visuals writes textured glTF meshes and every packed texture (see textures.html); nothing is uploaded. --baked-light uses the map's own lightmaps (many more triangles).
     --replace takes PNGs from <dir>, laid out like the textures folder, instead of the originals. Several folders are split by |.
@@ -33,6 +33,7 @@ const string Usage = """
     The key is read from the STUDSHIFT_ROBLOX_API_KEY environment variable.
     --scale sets studs per Hammer unit (default 1/16); list several to get one model per scale.
     Parts the game does not draw (clips, triggers, nodraw) are invisible; --show-hidden colours them.
+    Terrain collision may be up to --terrain-tolerance studs (default 0.25) from the drawn ground to save parts; 0 keeps it exact.
     The model is a binary .rbxm; --xml writes a readable .rbxmx instead.
     The model includes LightingScript, set from the map's sun and fog; --no-lighting omits it.
     --strafesnet-names names parts Surf, Trigger# and Spawn#. Those names act as gameplay in StrafesNET.
@@ -253,6 +254,10 @@ async Task<int> Upload(Arguments cli)
             Console.WriteLine($"HELD BACK {i.Label}: {why}. Clean it, or if you have looked and it is fine, use --allow.");
             return true;
         });
+        // A blend shows both of its pictures, so it is held back with either of them.
+        var held = flagged.Keys.Select(key => plan.Items.First(i => i.Key == key).Label)
+            .Where(label => !allow.Any(a => label.Contains(a, StringComparison.OrdinalIgnoreCase))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        pending.RemoveAll(i => report.Textures.Any(t => t.File == i.Label && t.MadeFrom?.Any(held.Contains) == true));
     }
     var failures = new List<string>();
     if (pending.Count > 0)
@@ -431,6 +436,8 @@ async Task<int> Convert(Arguments cli, string input)
     var useNames = cli.Flag("strafesnet-names");
     var spawnFile = cli.Option("spawns");
     var showHidden = cli.Flag("show-hidden");
+    if (!double.TryParse(cli.Option("terrain-tolerance") ?? "0.25", System.Globalization.CultureInfo.InvariantCulture, out var terrainTolerance) || terrainTolerance is not (>= 0 and <= 2))
+        throw new UsageException("--terrain-tolerance is a number of studs from 0 to 2.");
     var lighting = !cli.Flag("no-lighting");
     var extension = cli.Flag("xml") ? ".rbxmx" : ".rbxm";
     var edits = cli.Option("edits") is { } editFile
@@ -501,7 +508,7 @@ async Task<int> Convert(Arguments cli, string input)
     var exported = true;
     foreach (var (label, scale) in scales)
     {
-        var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden, terrainWater: edits.TerrainWater);
+        var (root, report) = CollisionExporter.Export(map, new CoordinateTransform(scale), IsWater, cancel.Token, naming: naming, showHidden: showHidden, terrainWater: edits.TerrainWater, terrainTolerance: terrainTolerance);
         RobloxLighting? sunAndSky = null;
         report = report with { Sources = sources };
         if (lighting)

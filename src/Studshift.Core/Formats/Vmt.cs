@@ -35,7 +35,7 @@ public sealed record Vmt(string Shader, IReadOnlyDictionary<string, string> Para
         if (SelfIllum) notes.Add("glows, roughly: its bright areas are lit up by the studio script");
         if (Shader.Equals("unlitgeneric", StringComparison.OrdinalIgnoreCase)) notes.Add("unlit in css, roblox will light it");
         if (Shader.Equals("modulate", StringComparison.OrdinalIgnoreCase)) notes.Add("darkening effect not supported");
-        if (Get("$basetexture2") != null) notes.Add("blend: only the first picture");
+        if (Get("$basetexture2") != null) notes.Add("blend: two pictures, mixed in steps on terrain");
         if (text.Contains("animatedtexture", StringComparison.OrdinalIgnoreCase)) notes.Add("animated: first frame only");
         if (text.Contains("texturescroll", StringComparison.OrdinalIgnoreCase)) notes.Add("doesn't scroll");
         return notes;

@@ -123,6 +123,7 @@ public sealed partial class Bsp
             {
                 Vertices = Mix(face.Vertices), Uvs = [.. at.Select(x => Pair(face.Uvs, x))],
                 Normals = face.Normals is { } normals ? Mix(normals) : null, Colors = face.Colors is { } colours ? Mix(colours) : null,
+                Blend = face.Blend is { } blend ? [.. at.Select(x => blend[x.From] + (blend[x.To] - blend[x.From]) * x.T)] : null,
                 Lightmap = face.Lightmap is { } map ? map with { At = [.. at.Select(x => Pair(map.At, x))] } : null,
             };
         }

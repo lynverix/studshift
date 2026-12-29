@@ -2,6 +2,19 @@
 
 ## Start here (latest; overrides anything older below)
 
+### Terrain blending and fewer terrain parts, 2026-12-28 (tests 263 pass, 2 skipped; new exe published; committed, not pushed)
+- Blending (`TextureBlend`): five steps, three extra pictures per material, cut along the blend's contour lines. surf_me
+  574 to 654 meshes, surf_shodan 269 to 287. **Not seen in Roblox.** Rebuild, upload the changed models and Open Use them.
+  surf_nova makes no blend pictures because every blend value in its BSP is 0 (correct); its 389 to 485 meshes is
+  against a build of 2026-12-23, before sky rooms and later prop changes.
+- Terrain collision: `TerrainSimplify` removes vertices where the ground stays within 0.25 studs
+  (`convert --terrain-tolerance`, 0 to 2; no control in the app page), keeps outlines, and holds surf slopes to 0.02.
+  Terrain triangles wholly inside solid brushes are dropped. **Not seen or played in Roblox.**
+- Parts before and after: surf_sirius 57,256 to 52,641 (0.5 and 1 studs gave 50,349 and 45,783, without the buried
+  drop); surf_nova 26,148 to 21,852; surf_me 24,942 to 24,608; surf_shodan 20,304 to 20,104.
+- Little more is possible on surf_sirius: its ground is very uneven, and a triangle that is not right-angled needs
+  two wedges.
+
 ### First new maps, 2026-12-28 (tests 255 pass, 2 skipped; new exe published; committed and pushed)
 - surf_shodan: `main_start`/`main_end` were not zones; fixed. Three prop .phy files missing.
 - surf_sirius (user skipped it): 57,256 parts, 40,447 of them displacement terrain. Six FAKESKY/whale materials without

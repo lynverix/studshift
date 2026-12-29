@@ -16,7 +16,9 @@ public sealed record VisualMesh(
     /// <summary>The sky room it belongs to, counted from 1; 0 is the largest of the map and -1 the 3D skybox, seen from everywhere. Props have one per place.</summary>
     int Room = 0, List<int>? PlaceRooms = null, bool Water = false);
 
-public sealed record VisualTexture(string File, string Source, bool Replaced, List<string> Materials, int Surfaces);
+public sealed record VisualTexture(string File, string Source, bool Replaced, List<string> Materials, int Surfaces,
+    /// <summary>The pictures a terrain blend was made from, so that leaving one out leaves this out too.</summary>
+    List<string>? MadeFrom = null);
 
 public sealed record VisualReport(
     int Surfaces, int Triangles, int Displacements, List<VisualMesh> Meshes,
@@ -40,9 +42,12 @@ public static class VisualExport
     public const string SceneryPrefix = "sky3d_";
     private const double SceneryGap = 8;
 
-    private sealed record Look(string? Texture, string AlphaMode, double[] Color, bool Glass = false, bool DoubleSided = false, bool Glow = false, bool Water = false);
+    private sealed record Look(string? Texture, string AlphaMode, double[] Color, bool Glass = false, bool DoubleSided = false, bool Glow = false, bool Water = false, Terrain? Terrain = null);
 
-    private sealed record Corner(Vec3 At, Vec3 Normal, double U, double V, double S, double T, Vec3 Colour);
+    /// <summary>The two textures of a terrain material, and the picture that breaks up the edge between them.</summary>
+    private sealed record Terrain(string First, string Second, string? Modulate);
+
+    private sealed record Corner(Vec3 At, Vec3 Normal, double U, double V, double S, double T, Vec3 Colour, double Blend);
 
     // Cuts a face along the lightmap cells, so that there is a vertex wherever the light changes.
     private static IEnumerable<List<Corner>> Cut(List<Corner> face, Lightmap map, int detail)
@@ -71,7 +76,7 @@ public static class VisualExport
             var t = da / (da - db);
             double Mix(double x, double y) => x + (y - x) * t;
             kept.Add(new Corner(a.At + (b.At - a.At) * t, a.Normal + (b.Normal - a.Normal) * t,
-                Mix(a.U, b.U), Mix(a.V, b.V), Mix(a.S, b.S), Mix(a.T, b.T), a.Colour + (b.Colour - a.Colour) * t));
+                Mix(a.U, b.U), Mix(a.V, b.V), Mix(a.S, b.S), Mix(a.T, b.T), a.Colour + (b.Colour - a.Colour) * t, Mix(a.Blend, b.Blend)));
         }
         return kept;
     }
@@ -156,7 +161,8 @@ public static class VisualExport
             var lightmap = baked && !look.Glow && !look.Glass ? face.Lightmap : null;
             var corners = order.Select(i => new Corner(points[i], face.Normals is { } smooth ? CoordinateTransform.Direction(smooth[i]) : normal,
                 face.Uvs[i].U, face.Uvs[i].V, lightmap?.At[i].S ?? 0, lightmap?.At[i].T ?? 0,
-                look.Glow || look.Glass ? new Vec3(1, 1, 1) : face.Colors?[i] ?? new Vec3(1, 1, 1))).ToList();
+                look.Glow || look.Glass ? new Vec3(1, 1, 1) : face.Colors?[i] ?? new Vec3(1, 1, 1),
+                look.Terrain is null ? 0 : face.Blend?[i] ?? 0)).ToList();
             var center = points.Aggregate((a, b) => a + b) / points.Count;
             // Measured just in front of the surface, so a wall belongs to the side it faces.
             var room = distant ? -1 : prop is null && rooms is not null
@@ -168,7 +174,13 @@ public static class VisualExport
             var (du, dv) = (Math.Floor(face.Uvs.Min(t => t.U)), Math.Floor(face.Uvs.Min(t => t.V)));
 
             var drawn = false;
-            var blocks = distant ? Blocks(corners).Select(b => (b.Piece, Key: (painted.ToLowerInvariant(), b.X, b.Y, b.Z, room))) : [(corners, key)];
+            foreach (var (part, level) in Levels(corners))
+            {
+            var shown = level == 0 ? look : look with { Texture = Step(face.Material, look.Terrain!, level) };
+            var name = level == 0 ? painted.ToLowerInvariant() : $"{painted.ToLowerInvariant()}|{level}";
+            var blocks = distant ? Blocks(part).Select(b => (b.Piece, Key: (name, b.X, b.Y, b.Z, room)))
+                : [(part, level == 0 ? key : (name, key.Item2, key.Item3, key.Item4, key.Item5))];
+            var used = false;
             foreach (var (cell, home) in blocks.SelectMany(b => lightmap is null ? [b] : Cut(b.Item1, lightmap, detail).Select(p => (p, b.Item2))))
             {
                 var piece = lightmap is null ? cell : BakedLight.AlongShadow(cell, c => BakedLight.At(lightmap, c.S, c.T));
@@ -177,9 +189,9 @@ public static class VisualExport
                     if ((piece[i - 1].At - piece[0].At).Cross(piece[i].At - piece[0].At).Length > 1e-6)
                         triangles.Add((0, i - 1, i));
                 if (triangles.Count == 0) continue;
-                drawn = true;
+                drawn = used = true;
                 if (!open.TryGetValue(home, out var chunk) || chunk.Indices.Count / 3 + triangles.Count > MaxTriangles)
-                    chunks.Add(open[home] = chunk = new Chunk(face.Material, look) { Places = prop?.Places, Model = prop?.Name, Room = room });
+                    chunks.Add(open[home] = chunk = new Chunk(face.Material, shown) { Places = prop?.Places, Model = prop?.Name, Room = room });
 
                 var first = chunk.Positions.Count;
                 foreach (var c in piece)
@@ -195,9 +207,65 @@ public static class VisualExport
                 if (face.Light is { } light)
                     chunk.Light += light * triangles.Sum(t => (piece[t.B].At - piece[t.A].At).Cross(piece[t.C].At - piece[t.A].At).Length);
             }
-            if (!drawn) return;
-            surfaces++;
-            if (look.Texture != null) textures[look.Texture] = textures[look.Texture] with { Surfaces = textures[look.Texture].Surfaces + 1 };
+            if (used && shown.Texture != null) textures[shown.Texture] = textures[shown.Texture] with { Surfaces = textures[shown.Texture].Surfaces + 1 };
+            }
+            if (drawn) surfaces++;
+        }
+
+        // The piece of a face that is nearest to each step of the blend, cut along the blend's own contour lines.
+        static IEnumerable<(List<Corner> Piece, int Level)> Levels(List<Corner> face)
+        {
+            static int Nearest(double blend) => (int)Math.Round(blend * TextureBlend.Steps);
+            var (low, high) = (Nearest(face.Min(c => c.Blend)), Nearest(face.Max(c => c.Blend)));
+            if (low == high)
+            {
+                yield return (face, low);
+                yield break;
+            }
+            for (var level = low; level <= high; level++)
+            {
+                var (from, to) = ((level - 0.5) / TextureBlend.Steps, (level + 0.5) / TextureBlend.Steps);
+                var piece = Keep(Keep(face, c => c.Blend - from), c => to - c.Blend);
+                if (piece.Count >= 3) yield return (piece, level);
+            }
+        }
+
+        // The picture for one step, made when the first piece of ground needs it.
+        string Step(string material, Terrain terrain, int level)
+        {
+            var file = level == TextureBlend.Steps ? terrain.Second : TextureFile($"materials/{material}.vtf", $".blend{level * 100 / TextureBlend.Steps}");
+            if (!textures.TryGetValue(file, out var record))
+            {
+                var replacement = Replacement(file);
+                if (!geometryOnly) output.Write(file, replacement != null ? File.ReadAllBytes(replacement) : Blend(terrain, level));
+                textures[file] = record = new VisualTexture(file, $"blend of {terrain.First} and {terrain.Second}", replacement != null, [], 0,
+                    [terrain.First, terrain.Second]);
+            }
+            if (!record.Materials.Contains(material)) record.Materials.Add(material);
+            return file;
+        }
+
+        // Made from the pictures as they will be uploaded, so a replaced one is replaced here too.
+        byte[] Blend(Terrain terrain, int level)
+        {
+            var first = Png.Decode(File.ReadAllBytes(Path.Combine(output.Root, terrain.First)));
+            var second = Png.Decode(File.ReadAllBytes(Path.Combine(output.Root, terrain.Second)));
+            (int, int, byte[])? modulate = null;
+            if (terrain.Modulate is { } path && assets.TryRead(path) is { } asset)
+            {
+                var vtf = Vtf.Parse(asset.Data);
+                var mip = Mip(vtf);
+                modulate = (Math.Max(1, vtf.Width >> mip), Math.Max(1, vtf.Height >> mip), vtf.DecodeRgba(0, mip: mip));
+            }
+            var mixed = TextureBlend.Mix(first, second, (double)level / TextureBlend.Steps, modulate);
+            return Png.Encode(Math.Max(first.Width, second.Width), Math.Max(first.Height, second.Height), mixed);
+        }
+
+        static int Mip(Vtf vtf)
+        {
+            var mip = 0;
+            while (mip < vtf.MipCount - 1 && Math.Max(vtf.Width, vtf.Height) >> mip > MaxTextureSize) mip++;
+            return mip;
         }
 
         var skybox = string.IsNullOrEmpty(sky) ? null : SkyExport.Export(sky, assets, (file, source, width, height, rgba) =>
@@ -270,7 +338,6 @@ public static class VisualExport
                 var opacity = double.TryParse(vmt.Get("$alpha"), System.Globalization.CultureInfo.InvariantCulture, out var a0) ? Unit(a0) : 1;
                 var color = Triple(vmt.Get("$color")) ?? [1, 1, 1];
                 if (Triple(vmt.Get("$color2")) is { } second) color = [.. color.Select((c, i) => c * second[i])];
-                if (vmt.Get("$basetexture2") != null) notApplied.Add($"{face.Material}: $basetexture2 (terrain blend; first texture only)");
                 var mode = vmt.Translucent || additive || opacity < 1 ? "BLEND" : vmt.AlphaTest ? "MASK" : "OPAQUE";
                 // Refracting glass has no colour texture, only a distortion map and a tint.
                 if (vmt.Shader.Equals("refract", StringComparison.OrdinalIgnoreCase) && vmt.Get("$basetexture") is null)
@@ -292,9 +359,10 @@ public static class VisualExport
                             if (vtf.Frames > 1) notApplied.Add($"{face.Material}: animation (first frame only)");
                         }
                         record.Materials.Add(face.Material);
+                        var terrain = Second(face, vmt, file, mode);
                         return new Look(file, mode, [.. color, opacity], DoubleSided: vmt.IsSet("$nocull"),
                             // CS:S shows unlit materials at full brightness, so they glow too.
-                            Glow: vmt.SelfIllum || vmt.Shader.Equals("sprite", StringComparison.OrdinalIgnoreCase) || vmt.Shader.Equals("unlitgeneric", StringComparison.OrdinalIgnoreCase));
+                            Glow: vmt.SelfIllum || vmt.Shader.Equals("sprite", StringComparison.OrdinalIgnoreCase) || vmt.Shader.Equals("unlitgeneric", StringComparison.OrdinalIgnoreCase), Terrain: terrain);
                     }
                     missing.Add(path);
                 }
@@ -307,6 +375,23 @@ public static class VisualExport
                 missing.Add($"materials/{face.Material}.vmt");
             }
             return new Look(null, "OPAQUE", flat);
+        }
+
+        // Only opaque ground that was painted with some of the second texture needs it.
+        Terrain? Second(BspFace face, Vmt vmt, string first, string mode)
+        {
+            if (vmt.Get("$basetexture2") is not { } reference) return null;
+            var path = Vmt.TexturePath(reference);
+            if (face.Blend is null) return null;
+            if (mode != "OPAQUE") notApplied.Add($"{face.Material}: $basetexture2 (see-through blend; first texture only)");
+            else if (assets.TryRead(path) is not { } asset) missing.Add(path);
+            else
+            {
+                var file = TextureFile(path, "");
+                if (!textures.ContainsKey(file)) textures[file] = Save(file, path, Vtf.Parse(asset.Data), 0, opaque: true);
+                return new Terrain(first, file, vmt.Get("$blendmodulatetexture") is { } modulate ? Vmt.TexturePath(modulate) : null);
+            }
+            return null;
         }
 
         // A solid texture, because importers may ignore a material's plain colour.
@@ -358,8 +443,7 @@ public static class VisualExport
             if (replaced) png = File.ReadAllBytes(replacement!);
             else
             {
-                var mip = 0;
-                while (mip < vtf.MipCount - 1 && Math.Max(vtf.Width, vtf.Height) >> mip > MaxTextureSize) mip++;
+                var mip = Mip(vtf);
                 var rgba = vtf.DecodeRgba(frame, mip: mip);
                 // Roblox cannot add light, so brightness becomes opacity: black disappears.
                 if (additive)

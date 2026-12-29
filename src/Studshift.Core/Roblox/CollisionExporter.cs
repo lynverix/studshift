@@ -36,7 +36,8 @@ public static class CollisionExporter
     public static (RobloxInstance Root, CollisionReport Report) Export(
         MapModel map, CoordinateTransform transform, Func<string, bool>? isWater = null, CancellationToken cancel = default,
         Func<IReadOnlyList<Polygon>, (Decomposition, List<RobloxPart>)>? strategy = null,
-        StrafesNetNaming? naming = null, bool showHidden = false, bool terrainWater = false)
+        StrafesNetNaming? naming = null, bool showHidden = false, bool terrainWater = false,
+        double terrainTolerance = TerrainSimplify.UsualTolerance)
     {
         strategy ??= PartDecomposer.Decompose;
         var root = new RobloxInstance("Model", map.Name);
@@ -178,10 +179,15 @@ public static class CollisionExporter
         {
             var style = Styles["Collision"];
             var terrain = map.Terrain.Select(transform.Apply).ToList();
-            foreach (var part in PartDecomposer.Surface(terrain))
+            var simple = TerrainSimplify.Simplify(terrain, terrainTolerance);
+            if (simple.Count < terrain.Count)
+                warnings.Add($"Terrain was simplified from {terrain.Count} to {simple.Count} triangles. Its collision is up to {terrainTolerance.ToString(System.Globalization.CultureInfo.InvariantCulture)} studs from the ground that is drawn.");
+            var shown = simple.Where(t => !cover.Hides(t, null)).ToList();
+            if (shown.Count < simple.Count) skipped["terrain triangle inside brushes"] = simple.Count - shown.Count;
+            foreach (var part in PartDecomposer.Surface(shown))
             {
                 // The slab's thickness is along X, so X is the surface normal, up to sign.
-                var surf = naming != null && Math.Abs(part.X.Y) is > 0.05 and <= 0.7;
+                var surf = naming != null && TerrainSimplify.Surfable(part.X);
                 Folder("Terrain").Children.Add(new RobloxInstance(ClassName(part), surf ? "Surf" : "Terrain")
                 {
                     Part = part, Color = (style.R, style.G, style.B),

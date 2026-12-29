@@ -4,6 +4,7 @@ using System.Text.Json;
 using Studshift.Core.Assets;
 using Studshift.Core.Formats;
 using Studshift.Core.Geometry;
+using Studshift.Core.Imaging;
 using Studshift.Core.Roblox;
 
 namespace Studshift.Tests;
@@ -28,7 +29,9 @@ public class VisualTests
     /// <summary>One 128 x 64 floor per flag value, facing up, with a 64-unit texture offset by 16.</summary>
     private static byte[] FloorBsp(byte[] pakfile, params (int Flags, short Displacement)[] floors) => FloorBsp(pakfile, 0, floors);
 
-    private static byte[] FloorBsp(byte[] pakfile, byte side, params (int Flags, short Displacement)[] floors)
+    private static byte[] FloorBsp(byte[] pakfile, byte side, params (int Flags, short Displacement)[] floors) => FloorBsp(pakfile, side, null, floors);
+
+    private static byte[] FloorBsp(byte[] pakfile, byte side, Func<int, float>? alpha, params (int Flags, short Displacement)[] floors)
     {
         var lumps = new Dictionary<int, byte[]>
         {
@@ -62,7 +65,7 @@ public class VisualTests
             [26] = Bytes(w => { w.Write(0f); w.Write(64f); w.Write(0f); w.Write(0); w.Write(0); w.Write(2); w.Write(new byte[152]); }),
             [33] = Bytes(w =>
             {
-                for (var i = 0; i < 25; i++) { w.Write(0f); w.Write(0f); w.Write(1f); w.Write(i == 12 ? 32f : 0f); w.Write(0f); }
+                for (var i = 0; i < 25; i++) { w.Write(0f); w.Write(0f); w.Write(1f); w.Write(i == 12 ? 32f : 0f); w.Write(alpha?.Invoke(i) ?? 0f); }
             }),
             [40] = pakfile,
             [43] = "test/floor\0"u8.ToArray(),
@@ -256,6 +259,73 @@ public class VisualTests
         Assert.Equal([-18.0, 0.0], deep.RoomDrops!);
         // The same plane in studs: x = 500 units.
         Assert.Equal([1, 0, 0, 31.25, -2, -1], Assert.Single(deep.RoomTree!));
+    }
+
+    private static byte[] BlendPak() => Zip(
+        ("materials/test/floor.vmt", "WorldVertexTransition { \"$basetexture\" \"test/floor\" \"$basetexture2\" \"test/other\" }"u8.ToArray()),
+        ("materials/test/floor.vtf", FormatTests.Vtf72(64, 1, false, 1)),
+        ("materials/test/other.vtf", FormatTests.Vtf72(16, 1, false, 1)));
+
+    /// <summary>A displacement whose blend rises evenly across it, with a red and a blue picture to blend.</summary>
+    private static (VisualReport Report, string Output) Blended(TempDir temp, Func<int, float> alpha)
+    {
+        foreach (var (name, pixel) in new[] { ("floor", new byte[] { 255, 0, 0, 255 }), ("other", [0, 0, 255, 255]) })
+        {
+            Directory.CreateDirectory(temp.At("replace", "test"));
+            File.WriteAllBytes(temp.At("replace", "test", name + ".png"), Png.Encode(2, 2, [.. pixel, .. pixel, .. pixel, .. pixel]));
+        }
+        var pak = BlendPak();
+        var faces = Bsp.Parse(FloorBsp(pak, 0, alpha, (0, 0))).Faces(out var displacements);
+        using var assets = AssetFileSystem.ForCounterStrikeSource(null, null, pak);
+        return (VisualExport.Export("m", faces, displacements, assets, pak, new CoordinateTransform(1.0 / 16),
+            OutputDirectory.Open(temp.At("out")), [temp.At("replace")]), temp.At("out"));
+    }
+
+    [Fact]
+    public void TerrainBlendsBetweenItsTwoPicturesInSteps()
+    {
+        using var temp = new TempDir();
+        var (report, output) = Blended(temp, i => i % 5 * 63.75f);
+
+        Assert.Equal(5, report.Meshes.Count);
+        Assert.Equal(5, report.Meshes.Select(m => m.Texture).Distinct().Count());
+        // Cut along the blend's own contour lines: an eighth, three quarters, and an eighth of the way across.
+        var widths = report.Meshes.Select(m => Math.Round(Math.Min(m.Size[0], m.Size[2]), 3)).ToList();
+        Assert.Equal([0.5, 1, 1, 1, 0.5], widths);
+        var colours = report.Meshes.Select(m => Images.ReadPng(File.ReadAllBytes(Path.Combine(output, m.Texture!))).Rgba[..4]).ToList();
+        Assert.Equal([[255, 0, 0, 255], [191, 0, 64, 255], [128, 0, 128, 255], [64, 0, 191, 255], [0, 0, 255, 255]], colours);
+        Assert.DoesNotContain(report.NotApplied!, n => n.Contains("$basetexture2"));
+    }
+
+    [Fact]
+    public void TerrainWithoutAnyBlendKeepsItsFirstPictureOnly()
+    {
+        using var temp = new TempDir();
+        var (report, _) = Blended(temp, _ => 0);
+
+        Assert.Equal("textures/test/floor.png", Assert.Single(report.Meshes).Texture);
+        Assert.Equal(32, report.Triangles);
+    }
+
+    [Fact]
+    public void LeavingOutAPictureAlsoLeavesOutTheBlendsMadeFromIt()
+    {
+        using var temp = new TempDir();
+        var (report, output) = Blended(temp, i => i % 5 * 63.75f);
+
+        var plan = MapUpload.Plan(output, report, "m", false, ["textures/test/other.png"]);
+
+        Assert.Equal(["textures/test/floor.png"], plan.Textures.Keys);
+    }
+
+    [Fact]
+    public void ABlendPictureDecidesWhereOneTextureBreaksIntoTheOther()
+    {
+        byte[] red = [255, 0, 0, 255], blue = [0, 0, 255, 255];
+        // Green is where the change happens and red how soft it is.
+        Assert.Equal(blue, TextureBlend.Mix((1, 1, red), (1, 1, blue), 0.5, (1, 1, [0, 64, 0, 255])));
+        Assert.Equal(red, TextureBlend.Mix((1, 1, red), (1, 1, blue), 0.5, (1, 1, [0, 192, 0, 255])));
+        Assert.Equal([128, 0, 128, 255], TextureBlend.Mix((1, 1, red), (1, 1, blue), 0.5, (1, 1, [255, 128, 0, 255])));
     }
 
     [Fact]

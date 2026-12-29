@@ -1,6 +1,6 @@
 # Status
 
-255 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
+263 tests pass, 2 skipped, on a machine with CS:S, `.tools/bspsrc` and VTFCmd. Current state and
 what is waiting on the user: "Start here" in HANDOFF.md.
 
 `upload` now checks pictures for QR codes and readable links and holds flagged ones back (can miss). The app unticks them instead. Names are also matched, whole words only, against better_profanity's list (`src/Studshift.Cli/badwords`, MIT).
@@ -61,7 +61,8 @@ Later sections below are in the order they were built.
 - `finish.lua` sets mesh size as well as position.
 
 ## Known gaps
-- Terrain blends use the first texture; animation, scrolling and reflections are not reproduced.
+- Terrain blends are five fixed steps (not seen in Roblox). Simplified terrain collision is up to 0.25 studs off the drawn ground.
+- Animation, scrolling and reflections are not reproduced.
 - Many curved-ramp pieces are hollow 0.01 shells; stone and one rock model have no `.phy`.
 - No asset safety audit, sections or validation command; not tried on a second PC.
 - LZMA-compressed game lump entries are not read.

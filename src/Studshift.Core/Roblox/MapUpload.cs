@@ -277,10 +277,12 @@ public static class MapUpload
         var used = report.Meshes.Where(m => !IsScenery(m)).Chunk(MeshesPerModel).ToList();
         if (scenery) used.AddRange(report.Meshes.Where(IsScenery).Chunk(MeshesPerModel));
         var textures = new Dictionary<string, UploadItem>(StringComparer.OrdinalIgnoreCase);
+        bool Skipped(string file) => skip?.Any(s => file.Contains(s, StringComparison.OrdinalIgnoreCase)) == true;
+        var madeFrom = report.Textures.Where(t => t.MadeFrom != null).ToDictionary(t => t.File, t => t.MadeFrom!, StringComparer.OrdinalIgnoreCase);
         foreach (var file in used.SelectMany(m => m).Where(m => m.Texture != null && (texturedGlass || !m.Glass)).Select(m => m.Texture!)
                      .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
         {
-            if (skip?.Any(s => file.Contains(s, StringComparison.OrdinalIgnoreCase)) == true) continue;
+            if (Skipped(file) || madeFrom.GetValueOrDefault(file)?.Any(Skipped) == true) continue;
             var name = NameFilter.Clean(Path.GetFileNameWithoutExtension(file));
             textures[file] = new UploadItem("Image", file, name + ".png", "image/png", File.ReadAllBytes(Path.Combine(visuals, file)));
         }
@@ -288,7 +290,7 @@ public static class MapUpload
         var sky = new Dictionary<string, UploadItem>();
         foreach (var (property, file) in report.Sky ?? [])
         {
-            if (skip?.Any(s => file.Contains(s, StringComparison.OrdinalIgnoreCase)) == true) continue;
+            if (Skipped(file)) continue;
             sky[property] = textures[file] = new UploadItem("Image", file, $"{mapName}_{property}.png", "image/png",
                 File.ReadAllBytes(Path.Combine(visuals, file)));
         }

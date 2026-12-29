@@ -406,7 +406,9 @@ public sealed partial class App(Func<string[], Task<int>> run, string? home = nu
     }
 
     private static IEnumerable<string> Pictures(VisualReport report) => report.Meshes.Where(m => m.Texture != null && !m.Glass).Select(m => m.Texture!)
-        .Concat(report.Sky?.Values.ToArray() ?? []).Distinct(StringComparer.OrdinalIgnoreCase);
+        .Concat(report.Sky?.Values.ToArray() ?? [])
+        .Concat(report.Textures.Where(t => t.MadeFrom != null && report.Meshes.Any(m => m.Texture == t.File)).SelectMany(t => t.MadeFrom!))
+        .Distinct(StringComparer.OrdinalIgnoreCase);
 
     private static bool Named(VisualReport report, string file) => Flagged(file)
         || report.Meshes.Where(m => m.Texture == file).Any(m => Flagged(m.Material) || Flagged(m.Model ?? ""));

@@ -8,7 +8,9 @@ public sealed record BspFace(
     Vec3 Reflectivity, MapEntity? Entity, IReadOnlyList<Vec3>? Normals = null, bool Solid = true,
     /// <summary>Average linear light CS:S baked onto the face, if it has a lightmap.</summary>
     Vec3? Light = null, Lightmap? Lightmap = null, IReadOnlyList<Vec3>? Colors = null,
-    Paint? Paint = null);
+    Paint? Paint = null,
+    /// <summary>How much of the second texture each vertex of terrain shows, from 0 to 1.</summary>
+    IReadOnlyList<double>? Blend = null);
 
 /// <summary>A colour and opacity on top of the material's own.</summary>
 public sealed record Paint(double Red, double Green, double Blue, double Alpha);
@@ -136,6 +138,7 @@ public sealed partial class Bsp
         var size = (1 << power) + 1;
         var points = new Vec3[size * size];
         var uvs = new (double U, double V)[size * size];
+        var blends = new double[size * size];
         // A displacement's lightmap is a grid over its four corners, not a projection.
         var luxels = new (double S, double T)[size * size];
         for (var i = 0; i < size; i++)
@@ -146,6 +149,7 @@ public sealed partial class Bsp
                 if (face.Lightmap is { } grid) luxels[at] = (b * (grid.Width - 1), a * (grid.Height - 1));
                 var v = (firstVertex + at) * 20;
                 var offset = new Vec3(Float(verts, v), Float(verts, v + 4), Float(verts, v + 8)) * Float(verts, v + 12);
+                blends[at] = Math.Clamp(Float(verts, v + 16) / 255.0, 0, 1);
                 var left = c[0] + (c[1] - c[0]) * a;
                 var right = c[3] + (c[2] - c[3]) * a;
                 points[at] = left + (right - left) * b + offset;
@@ -184,6 +188,7 @@ public sealed partial class Bsp
             Solid = solid,
             Vertices = [.. x.Select(i => points[i])],
             Uvs = [.. x.Select(i => uvs[i])],
+            Blend = [.. x.Select(i => blends[i])],
             Normal = Area(x).Normalized(),
             Normals = [.. x.Select(i => smooth[i].Length > 1e-6 ? smooth[i].Normalized() : face.Normal)],
         })];

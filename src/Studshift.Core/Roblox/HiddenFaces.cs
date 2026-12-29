@@ -15,7 +15,7 @@ public sealed class HiddenFaces
         _solids.Add((brush, faces, low, high));
     }
 
-    public bool Hides(Polygon face, MapBrush owner)
+    public bool Hides(Polygon face, MapBrush? owner)
     {
         List<List<Vec3>> open = [[.. face.Vertices.Select(v => v + face.Normal * Outside)]];
         var (low, high) = Bounds(open[0]);
